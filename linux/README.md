@@ -16,7 +16,7 @@ GNOME Shell 拡張機能 + CLI ラッパー。
 Wayland ネイティブウィンドウは外部プロセスから直接ウィンドウを装飾できないため、
 GNOME Shell 拡張として動かし、mutter 内部の `window_group` に
 
-- 枠(`St.Widget` + CSS border、幅5px・角丸14px)
+- 枠(`St.Widget` + CSS border、幅4px。ウィンドウの内側に重ねる。上端の角丸14px、下端は直角)
 - タイトルバー相当の色タイント(半透明。上端 40px が既定)
 
 を重ねて表示し、`position-changed` / `size-changed` に追従させている。

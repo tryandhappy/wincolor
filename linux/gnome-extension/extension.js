@@ -14,8 +14,8 @@ import * as WorkspaceThumbnail from 'resource:///org/gnome/shell/ui/workspaceThu
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 
-const BORDER_WIDTH = 5;
-const CORNER_RADIUS = 14;
+const BORDER_WIDTH = 4;       // 枠はウィンドウの内側に重ねる (最大化しても画面の外に出ない)
+const CORNER_RADIUS = 14;     // 枠の外周と色タイントの、上端の角丸 (ウィンドウ上端の角に合わせる)
 const TINT_HEIGHT = 40;      // 色タイントの高さの既定値 (Chrome 通常窓のタブ列の高さ)
 const TINT_OPACITY = 80;     // 0-255
 
@@ -1278,7 +1278,10 @@ export default class WindowColorTagExtension extends Extension {
         global.window_group.add_child(border);
         global.window_group.add_child(tint);
 
-        const tag = {name: color.name, hex: color.hex, border, tint, actor, winIds: [], actorIds: []};
+        const tag = {
+            name: color.name, hex: color.hex, border, tint, actor, winIds: [], actorIds: [],
+            square: win.is_maximized() || win.is_fullscreen(),   // 四隅を直角にするか (_applyStyle)
+        };
         this._tags.set(win, tag);
         this._applyStyle(tag);
 
@@ -1315,13 +1318,17 @@ export default class WindowColorTagExtension extends Extension {
         this._syncWorkspaceClonesFor(win);
     }
 
+    // 角を丸めるのは上端だけ。下端は Chrome や GTK3 の窓が直角で、枠を丸めると窓の角が枠の外に
+    // はみ出して見える (下端も丸い libadwaita の窓では、直角の枠の角が窓の外に少し出る)。
+    // 最大化・全画面の窓は四隅とも直角にする
     _applyStyle(tag) {
+        const radius = tag.square ? 0 : CORNER_RADIUS;
         tag.border.set_style(
             `border: ${BORDER_WIDTH}px solid ${tag.hex}; ` +
-            `border-radius: ${CORNER_RADIUS}px;`);
+            `border-radius: ${radius}px ${radius}px 0 0;`);
         tag.tint.set_style(
             `background-color: ${tag.hex}; ` +
-            `border-radius: ${CORNER_RADIUS - BORDER_WIDTH}px ${CORNER_RADIUS - BORDER_WIDTH}px 0 0;`);
+            `border-radius: ${radius}px ${radius}px 0 0;`);
     }
 
     _sync(win) {
@@ -1333,9 +1340,14 @@ export default class WindowColorTagExtension extends Extension {
         tag.tint.visible = visible;
         if (!visible)
             return;
+        const square = win.is_maximized() || win.is_fullscreen();
+        if (square !== tag.square) {
+            tag.square = square;
+            this._applyStyle(tag);
+        }
         const r = win.get_frame_rect();
-        tag.border.set_position(r.x - BORDER_WIDTH, r.y - BORDER_WIDTH);
-        tag.border.set_size(r.width + 2 * BORDER_WIDTH, r.height + 2 * BORDER_WIDTH);
+        tag.border.set_position(r.x, r.y);
+        tag.border.set_size(r.width, r.height);
         tag.tint.set_position(r.x, r.y);
         tag.tint.set_size(r.width, Math.min(this._tintHeight(win, r), r.height));
     }
