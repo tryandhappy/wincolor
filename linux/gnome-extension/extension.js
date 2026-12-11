@@ -5,7 +5,6 @@ import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import Clutter from 'gi://Clutter';
-import Mtk from 'gi://Mtk';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as WindowMenu from 'resource:///org/gnome/shell/ui/windowMenu.js';
@@ -17,21 +16,17 @@ import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 
 const BORDER_WIDTH = 5;
 const CORNER_RADIUS = 14;
-const TINT_HEIGHT = 40;      // タイトルバーの高さを測れなかったときの色タイントの高さ
+const TINT_HEIGHT = 40;      // 色タイントの高さの既定値 (Chrome 通常窓のタブ列の高さ)
 const TINT_OPACITY = 80;     // 0-255
 
-// 色タイントの高さは窓ごとにタイトルバーの高さへ合わせる (測り方は _measureTitlebar を参照)
-const TINT_PROBE_MIN = 16;          // 上端からこの高さまでの境界は採らない (タブやボタンの上端を拾わない)
-const TINT_PROBE_MAX = 64;          // 上端からこの高さまでを描いて調べる (推定できる高さの上限)
-const TINT_PROBE_COLUMNS = 48;      // 1 行で見る列の数
-const TINT_PROBE_MARGIN = 24;       // 左右の角丸・ボタン類を避ける幅
-const TINT_PROBE_EDGE_SHARE = 0.6;  // 真上の行と色が違う列がこの割合以上なら「横一線の境界」とみなす
-const TINT_PROBE_COLOR_DELTA = 8;   // RGB のどれかがこの値以上違えば別の色 (グラデーションやディザは無視)
-const TINT_MEASURE_DELAY_MS = 250;  // サイズ変更が落ち着いてから測り直すまでの待ち
-const TINT_SETTLE_DELAY_MS = 100;   // 窓が写った直後と、アニメーション中に測ろうとしたときの待ち
-const TINT_SETTLE_TRIES = 30;       // アニメーションが終わるのを待つ回数の上限
-const TINT_RETRY_DELAY_MS = 1000;   // 境界が見つからなかったときに測り直すまでの待ち
-const TINT_RETRIES = 2;             // 同上の回数 (開いた直後は中身がまだ描かれていないことがある)
+// Chrome のアプリ窓はタイトルバーが通常窓のタブ列より低く、既定の高さでは中身にはみ出す。
+// アプリが自前で描く窓 (CSD) の高さをコンポジタから知る手段は無いので、WM_CLASS (Wayland の
+// app-id) で見分けて実測値を当てる。値は Chrome 159 での実測 (論理ピクセル。docs/spec.md 参照)。
+// Chrome の更新でタイトルバーの高さが変わったら、ここを直す
+const CHROME_APP_TINT_HEIGHTS = [
+    {re: /^chrome-[a-p]{32}-/, height: 26},  // インストールしたアプリ (PWA): chrome-<アプリ ID>-<プロファイル>
+    {re: /^chrome-.+__.*-/,    height: 23},  // --app=URL で開いた窓: chrome-<ホスト>__<パス>-<プロファイル>
+];
 
 const SWATCH_SIZE = 24;
 const SWATCHES_PER_ROW = 8;
@@ -131,7 +126,7 @@ export default class WindowColorTagExtension extends Extension {
     // いない拡張を disable() する。色の記録はメモリ上にしか無く復帰時に消えてしまうので、
     // metadata.json の session-modes に unlock-dialog を入れて有効のまま保つ
     enable() {
-        this._tags = new Map(); // MetaWindow -> {name, hex, border, tint, actor, winIds, actorIds, tint*/measure*}
+        this._tags = new Map(); // MetaWindow -> {name, hex, border, tint, winIds, actorIds}
         this._presets = this._loadPresets();
         this._rules = this._loadRules();
 
@@ -1283,38 +1278,15 @@ export default class WindowColorTagExtension extends Extension {
         global.window_group.add_child(border);
         global.window_group.add_child(tint);
 
-        const tag = {
-            name: color.name, hex: color.hex, border, tint, actor, winIds: [], actorIds: [],
-            tintHeight: TINT_HEIGHT,  // 色タイントの高さ。測れたらタイトルバーの高さになる
-            tintReady: false,         // 最初の計測が済むまでタイントを出さない (40px で出てから縮むのを防ぐ)
-            measured: false,          // 高さを測れたことがあるか
-            measureSeq: 0,            // 計測の通し番号 (遅れて届いた古い結果を捨てる)
-            measureId: 0,             // 予約中の計測 (GLib タイマー)
-            retries: 0,               // 境界が見つからなかったときの残り再試行回数
-            settleTries: 0,           // アニメーションが終わるのを待った回数
-        };
+        const tag = {name: color.name, hex: color.hex, border, tint, actor, winIds: [], actorIds: []};
         this._tags.set(win, tag);
         this._applyStyle(tag);
 
         const sync = () => this._sync(win);
         tag.winIds.push(win.connect('position-changed', sync));
-        // 最大化・全画面などでタイトルバーの高さが変わりうるので、落ち着いてから測り直す
-        // (開いた直後にも届く。まだタイントを出せていない間は待ちを短くする)
-        tag.winIds.push(win.connect('size-changed', () => {
-            sync();
-            this._scheduleMeasure(win, tag.tintReady ? TINT_MEASURE_DELAY_MS : TINT_SETTLE_DELAY_MS);
-        }));
+        tag.winIds.push(win.connect('size-changed', sync));
         tag.winIds.push(win.connect('unmanaged', () => this._removeTag(win)));
         tag.actorIds.push(actor.connect('notify::visible', sync));
-        // 写っていない窓 (最小化・別ワークスペース・開く前) は画素を読めないので、写ってから測る。
-        // この通知は、写っていない窓をクローン (オーバービュー等) が描くたびにも届き、その一瞬だけ
-        // mapped が true になる。通知の中では描かずに予約だけして、本当に写っているかは
-        // 予約が発火した時点 (_measureTitlebar) で見る。写っていない窓を通知の中で描くと、
-        // 描画がまたこの通知を出して止まらなくなる
-        tag.actorIds.push(actor.connect('notify::mapped', () => {
-            if (actor.mapped && !tag.measured && !tag.measureId)
-                this._scheduleMeasure(win, TINT_SETTLE_DELAY_MS);
-        }));
         // アクターが 'unmanaged' より先に破棄されることがある (破棄済みのアクターには触れない)
         tag.actorIds.push(actor.connect('destroy', () => {
             tag.actorIds = [];
@@ -1322,7 +1294,6 @@ export default class WindowColorTagExtension extends Extension {
                 this._removeTag(win);
         }));
 
-        this._measureTitlebar(win);
         sync();
         this._restackAll();
         this._syncPreviewsFor(win);
@@ -1337,10 +1308,6 @@ export default class WindowColorTagExtension extends Extension {
             win.disconnect(id);
         for (const id of tag.actorIds)
             tag.actor.disconnect(id);
-        if (tag.measureId) {
-            GLib.source_remove(tag.measureId);
-            tag.measureId = 0;
-        }
         tag.border.destroy();
         tag.tint.destroy();
         this._tags.delete(win);
@@ -1363,174 +1330,26 @@ export default class WindowColorTagExtension extends Extension {
             return;
         const visible = tag.actor.visible;
         tag.border.visible = visible;
-        tag.tint.visible = visible && tag.tintReady;
+        tag.tint.visible = visible;
         if (!visible)
             return;
         const r = win.get_frame_rect();
         tag.border.set_position(r.x - BORDER_WIDTH, r.y - BORDER_WIDTH);
         tag.border.set_size(r.width + 2 * BORDER_WIDTH, r.height + 2 * BORDER_WIDTH);
         tag.tint.set_position(r.x, r.y);
-        tag.tint.set_size(r.width, Math.min(tag.tintHeight, r.height));
+        tag.tint.set_size(r.width, Math.min(this._tintHeight(win, r), r.height));
     }
 
-    // ---- titlebar height ----
-    //
-    // 色タイントをタイトルバーの高さに合わせる。高さの求め方は窓の種類で変える:
-    //   - mutter が枠を描く窓 (SSD。X11 アプリなど): フレーム矩形とクライアント領域の差で正確に分かる
-    //   - アプリが自前で描く窓 (CSD。Chrome / GTK など): コンポジタは高さを知らないので、窓の上端を
-    //     描いて画素から推定する (_findTitlebarEdge)
-    //   - 推定できなかった窓: 前に測れた値、無ければ TINT_HEIGHT のまま
-    // 実測値と、採らなかった案 (AT-SPI など) は docs/spec.md を参照
-
-    _scheduleMeasure(win, delayMs, isRetry = false) {
-        const tag = this._tags?.get(win);
-        if (!tag)
-            return;
-        if (tag.measureId)
-            GLib.source_remove(tag.measureId);
-        tag.measureId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delayMs, () => {
-            tag.measureId = 0;
-            this._measureTitlebar(win, isRetry);
-            return GLib.SOURCE_REMOVE;
-        });
-    }
-
-    _measureTitlebar(win, isRetry = false) {
-        const tag = this._tags?.get(win);
-        if (!tag)
-            return;
-        if (tag.measureId) {
-            GLib.source_remove(tag.measureId);
-            tag.measureId = 0;
-        }
-        if (!isRetry)
-            tag.retries = TINT_RETRIES;
-        const seq = ++tag.measureSeq;
-        const done = height => {
-            // 画素の読み出しは非同期。その間に消されたタグ、後から始めた計測に追い越された結果は捨てる
-            if (this._tags?.get(win) !== tag || seq !== tag.measureSeq)
-                return;
-            if (height !== null) {
-                tag.tintHeight = height;
-                tag.measured = true;
-            } else if (tag.retries > 0) {
-                tag.retries--;
-                this._scheduleMeasure(win, TINT_RETRY_DELAY_MS, true);
-            }
-            tag.tintReady = true;
-            this._sync(win);
-        };
-
+    // 色タイントの高さ (= タイトルバーの高さ)。frame は win.get_frame_rect()
+    _tintHeight(win, frame) {
+        // mutter が枠を描く窓 (SSD。X11 アプリなど) は、フレームとクライアント領域の差で正確に分かる
         if (win.decorated) {
-            const h = win.get_client_content_rect().y - win.get_frame_rect().y;
-            if (h > 0) {
-                done(h);
-                return;
-            }
+            const h = win.get_client_content_rect().y - frame.y;
+            if (h > 0)
+                return h;
         }
-        // 写っていない窓は描いても空。notify::mapped で測り直す (タイントもそれまで見えない)
-        const actor = tag.actor;
-        if (!actor.mapped)
-            return;
-        // 開く・最大化などのアニメーション中は、アクターに拡大縮小や移動が掛かっていて描いた帯が
-        // ずれる (開いた瞬間は不透明度 0 で何も写らない)。止まるまで待つ
-        if (actor.scale_x !== 1 || actor.scale_y !== 1 ||
-            actor.translation_x !== 0 || actor.translation_y !== 0 || actor.opacity === 0) {
-            if (tag.settleTries < TINT_SETTLE_TRIES) {
-                tag.settleTries++;
-                this._scheduleMeasure(win, TINT_SETTLE_DELAY_MS, isRetry);
-            } else {
-                tag.settleTries = 0;
-                tag.retries = 0;
-                done(null);
-            }
-            return;
-        }
-        tag.settleTries = 0;
-        this._probeTitlebar(win, actor, done);
-    }
-
-    // 窓の上端 TINT_PROBE_MAX px を描き、タイトルバーの下端の y を done(y | null) で返す。
-    // 描くのは窓アクター単体なので、上に重ねている枠やタイント、他の窓は写らない
-    _probeTitlebar(win, actor, done) {
-        try {
-            const f = win.get_frame_rect();
-            const height = Math.min(TINT_PROBE_MAX, f.height);
-            // クリップはステージ座標で渡す (アクター座標で渡すと交差が空になり null が返る)
-            const clip = new Mtk.Rectangle({x: f.x, y: f.y, width: f.width, height});
-            const texture = actor.paint_to_content(clip)?.get_texture();
-            if (!texture) {
-                done(null);
-                return;
-            }
-            // テクスチャの画素を JS から読む手段が無いので、スクリーンショットと同じ経路で
-            // GdkPixbuf にする (PNG はメモリに書かせて捨てる)
-            const stream = Gio.MemoryOutputStream.new_resizable();
-            Shell.Screenshot.composite_to_stream(
-                texture, 0, 0, texture.get_width(), texture.get_height(), 1,
-                null, 0, 0, 1, stream,
-                (_obj, res) => {
-                    let found = null;
-                    try {
-                        const pixbuf = Shell.Screenshot.composite_to_stream_finish(res);
-                        stream.close(null);
-                        found = this._findTitlebarEdge(pixbuf, height);
-                    } catch (e) {
-                        console.warn(`[window-color-tag] titlebar probe failed: ${e.message}`);
-                    }
-                    done(found);
-                });
-        } catch (e) {
-            console.warn(`[window-color-tag] titlebar probe failed: ${e.message}`);
-            done(null);
-        }
-    }
-
-    // 上端の帯の画素から、タイトルバーの下端 (中身が始まる y) を探す。見つからなければ null。
-    // 「真上の行と色が違う列が全体の TINT_PROBE_EDGE_SHARE 以上ある行」= 窓を横切る境界線を、
-    // 上から最初に見つけたところを下端とする。行の色そのものではなく行間の変化を見るのは、
-    // 幅の広いタブやパスバーが行の大半を占めても、その途中の行を境界と誤らないため。
-    // ヘッダーバーと中身が同色で境界線の無い窓 (Nautilus など) は見つからない
-    _findTitlebarEdge(pixbuf, logicalHeight) {
-        const px = pixbuf.get_pixels();
-        const width = pixbuf.get_width(), height = pixbuf.get_height();
-        const stride = pixbuf.get_rowstride(), channels = pixbuf.get_n_channels();
-        // 拡大表示 (HiDPI) ではテクスチャが物理ピクセルになるので、論理ピクセルとの比で換算する
-        const ratio = height / logicalHeight;
-        const margin = Math.round(TINT_PROBE_MARGIN * ratio);
-        const span = width - 2 * margin;
-        if (span < TINT_PROBE_COLUMNS)
-            return null;
-        const xs = [];
-        for (let i = 0; i < TINT_PROBE_COLUMNS; i++)
-            xs.push(margin + Math.floor(i * (span - 1) / (TINT_PROBE_COLUMNS - 1)));
-        const need = Math.ceil(TINT_PROBE_COLUMNS * TINT_PROBE_EDGE_SHARE);
-        const isEdge = y => {
-            let n = 0;
-            for (const x of xs) {
-                const a = y * stride + x * channels, b = a - stride;
-                if (Math.abs(px[a] - px[b]) >= TINT_PROBE_COLOR_DELTA ||
-                    Math.abs(px[a + 1] - px[b + 1]) >= TINT_PROBE_COLOR_DELTA ||
-                    Math.abs(px[a + 2] - px[b + 2]) >= TINT_PROBE_COLOR_DELTA)
-                    n++;
-            }
-            return n >= need;
-        };
-        const line = Math.ceil(ratio);   // 1 論理ピクセルの線の太さ
-        for (let y = Math.max(1, Math.round(TINT_PROBE_MIN * ratio)); y < height; y++) {
-            if (!isEdge(y))
-                continue;
-            // 下端に 1px の区切り線がある窓 (GTK のヘッダーバー、Chrome のタブ列) は、線までを
-            // タイトルバーに含める。線のすぐ下にもう一度境界があればそちらを採る
-            for (let k = 1; k <= line && y + k < height; k++) {
-                if (isEdge(y + k)) {
-                    y += k;
-                    break;
-                }
-            }
-            return Math.round(y / ratio);
-        }
-        return null;
+        const wmClass = win.get_wm_class() ?? '';
+        return CHROME_APP_TINT_HEIGHTS.find(e => e.re.test(wmClass))?.height ?? TINT_HEIGHT;
     }
 
     _restackAll() {
