@@ -134,6 +134,27 @@
       タイトルバーを描き、普通の右クリックでウィンドウメニュー(色付き)が出ることは実測で確認したが、
       Wayland のまま使う方針のため採らない
     - タブ列の右クリックの横取り: タブの上か空き部分かを判定できず、Chrome のタブメニューが使えなくなる
+- 色タイントの高さは固定 40px(`TINT_HEIGHT`)。CSD 窓のタイトルバーの高さはアプリごとに違うため、
+  中身にはみ出す窓・足りない窓がある(未対応。以下は対応方針を決めるための調査結果)
+  - 実測(GNOME Shell 50.1 ヘッドレス、スケール 100%、Yaru / Yaru-dark、Chrome 159 Wayland。
+    窓を画像化して上端から走査): Chrome 通常窓のタブ列 40px / インストールした PWA 窓 26px /
+    `--app=URL` 窓 23px / 電卓(GTK4)46px / gedit(GTK3)46px / xterm(X11。mutter が枠を描く)37px。
+    Chrome の値は最大化しても、ダークテーマでも同じ
+  - mutter の API で取れるのは SSD 窓だけ。`decorated` が true の窓は
+    `get_client_content_rect().y - get_frame_rect().y` がタイトルバーの高さ(xterm で 37。画素の実測と一致)。
+    CSD 窓は `get_client_content_rect()` がフレーム矩形と同じ値を返し、サーフェスも 1 枚
+    (Chrome はサブサーフェスを使わない)なので、コンポジタ側に高さの情報が無い
+  - 画素から推定する案: `MetaWindowActor.paint_to_content(clip)`(clip はステージ座標。アクター座標で
+    渡すと null が返る)で上端の帯だけを描き、`Shell.Screenshot.composite_to_stream` が返す GdkPixbuf の
+    画素から行ごとの最頻色を求め、色が変わる行を探す。拡張内で完結し 1 窓 3〜12ms。
+    窓アクター単体を描くので自前のタイントは写らない。上の 6 種は当たる(区切り線が 1px ある窓は
+    1px 手前で止まる)が、Nautilus のようにヘッダーバーと中身が同色の窓では境界が出ない。
+    ページ先頭がタイトルバーと同色の PWA も原理的に同じ。外れたときの固定値へのフォールバックが要る
+  - AT-SPI で読む案: Chrome は `--force-renderer-accessibility` 付きなら「document web」の窓内 y から
+    26px と読めるが、フラグ無しではフレームの子が公開されない。GTK4 は公開するが役割が
+    grouping / panel だけでヘッダーバーを特定しにくい。不採用
+  - PWA 窓は WM_CLASS(app-id)が `chrome-<アプリ ID 32 文字>-<プロファイル>`、`--app=URL` 窓は
+    `chrome-<ホスト>__<パス>-<プロファイル>` で、通常窓(`google-chrome`)と区別できる
 - Dock(ubuntu-dock / dash-to-dock)と GNOME 標準 Dash のアイコン右クリックメニューにも、
   「終了」の上に色タグ欄を足す。窓が 1 つならスウォッチ行を直接、複数なら窓タイトルごとの
   折りたたみ項目(現在色ドット付き、タイトルは 40 文字で省略)を並べる。窓一覧は Dock の
