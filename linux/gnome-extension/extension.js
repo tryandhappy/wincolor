@@ -18,6 +18,7 @@ const BORDER_WIDTH = 4;       // 枠はウィンドウの内側に重ねる (最
 const CORNER_RADIUS = 14;     // 枠の外周と色タイントの、上端の角丸 (ウィンドウ上端の角に合わせる)
 const TINT_HEIGHT = 40;      // 色タイントの高さの既定値 (Chrome 通常窓のタブ列の高さ)
 const TINT_OPACITY = 80;     // 0-255
+const PIXEL_EPSILON = 0.01;  // 物理ピクセルの丸めで許す誤差 (倍率は float 由来で、整数になるはずの積に誤差が乗る)
 
 // Chrome のアプリ窓はタイトルバーが通常窓のタブ列より低く、既定の高さでは中身にはみ出す。
 // アプリが自前で描く窓 (CSD) の高さをコンポジタから知る手段は無いので、WM_CLASS (Wayland の
@@ -135,6 +136,11 @@ export default class WindowColorTagExtension extends Extension {
 
         this._restackedId = global.display.connect('restacked',
             () => this._restackAll());
+        // モニタの構成や倍率が変わると、枠を置く物理ピクセル (_borderRect) も変わる
+        this._monitorsChangedId = Main.layoutManager.connect('monitors-changed', () => {
+            for (const win of this._tags.keys())
+                this._sync(win);
+        });
 
         // ウィンドウメニュー (タイトルバー右クリック / Alt+Space) に色スウォッチ行を追加
         const ext = this;
@@ -257,6 +263,10 @@ export default class WindowColorTagExtension extends Extension {
         if (this._restackedId) {
             global.display.disconnect(this._restackedId);
             this._restackedId = null;
+        }
+        if (this._monitorsChangedId) {
+            Main.layoutManager.disconnect(this._monitorsChangedId);
+            this._monitorsChangedId = null;
         }
         if (this._dbus) {
             this._dbus.unexport();
@@ -1345,11 +1355,63 @@ export default class WindowColorTagExtension extends Extension {
             tag.square = square;
             this._applyStyle(tag);
         }
-        const r = win.get_frame_rect();
+        const frame = win.get_frame_rect();
+        const r = this._borderRect(win, frame);
         tag.border.set_position(r.x, r.y);
         tag.border.set_size(r.width, r.height);
         tag.tint.set_position(r.x, r.y);
-        tag.tint.set_size(r.width, Math.min(this._tintHeight(win, r), r.height));
+        tag.tint.set_size(r.width, Math.min(this._tintHeight(win, frame), r.height));
+    }
+
+    // 枠を重ねる矩形 (ステージ座標 = 論理ピクセル)。frame は win.get_frame_rect()。
+    // 整数倍率ではフレーム矩形そのまま。端数倍率 (125% など) では、フレーム矩形を物理ピクセルに
+    // 直すと端数が出て、アプリが実際に描く窓の端と 1〜2px ずれる (窓の右端・下端が枠の外に
+    // はみ出して見えていた)。そこで物理ピクセルで計算し、端数は枠が広がる向きに丸めて、
+    // 枠が必ず窓の端を覆うようにする。枠が窓の外に出ても 1px ほどで、影の上に乗るだけ
+    // (根拠と実測は docs/spec.md)
+    _borderRect(win, frame) {
+        const monitor = win.get_monitor();
+        const scale = monitor < 0 ? 1 : global.display.get_monitor_scale(monitor);
+        if (Number.isInteger(scale))
+            return frame;
+
+        const mon = global.display.get_monitor_geometry(monitor);
+        const roundf = v => Math.sign(v) * Math.round(Math.abs(v));   // C の roundf と同じ (0.5 は 0 から遠い側)
+        const floor = v => Math.floor(v + PIXEL_EPSILON);
+        const ceil = v => Math.ceil(v - PIXEL_EPSILON);
+        let left, top, right, bottom;   // モニタ左上からの物理ピクセル
+
+        if (win.get_client_type() === Meta.WindowClientType.WAYLAND) {
+            // mutter はサーフェス (影を含むバッファ矩形) の左上を物理ピクセルに四捨五入して置き、
+            // 大きさも四捨五入する。その中のどの画素から窓を描くかはアプリ次第 (Chrome はバッファを
+            // 切り上げた大きさで作り、影の幅の丸めは倍率によって違う) なので、影の幅は切り捨て、
+            // サーフェスの大きさは切り上げて見積もる。ただしサーフェスの外には出さない
+            // (影の無い最大化した窓で、隣のモニタに枠が出ないように)
+            const buffer = win.get_buffer_rect();
+            const x0 = roundf((buffer.x - mon.x) * scale);
+            const y0 = roundf((buffer.y - mon.y) * scale);
+            const w = buffer.width * scale;
+            const h = buffer.height * scale;
+            const insetRight = buffer.x + buffer.width - frame.x - frame.width;
+            const insetBottom = buffer.y + buffer.height - frame.y - frame.height;
+            left = x0 + floor((frame.x - buffer.x) * scale);
+            top = y0 + floor((frame.y - buffer.y) * scale);
+            right = x0 + Math.min(roundf(w), ceil(w) - floor(insetRight * scale));
+            bottom = y0 + Math.min(roundf(h), ceil(h) - floor(insetBottom * scale));
+        } else {
+            // X11 窓は物理ピクセルに合わせず拡大縮小して描かれる。端の画素は窓の外と混ざるので、
+            // 少しでも窓が掛かる画素まで覆う
+            left = floor((frame.x - mon.x) * scale);
+            top = floor((frame.y - mon.y) * scale);
+            right = ceil((frame.x + frame.width - mon.x) * scale);
+            bottom = ceil((frame.y + frame.height - mon.y) * scale);
+        }
+        return {
+            x: mon.x + left / scale,
+            y: mon.y + top / scale,
+            width: (right - left) / scale,
+            height: (bottom - top) / scale,
+        };
     }
 
     // 色タイントの高さ (= タイトルバーの高さ)。frame は win.get_frame_rect()
