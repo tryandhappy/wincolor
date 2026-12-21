@@ -70,6 +70,7 @@ wincolor reload               # colors.json / rules.json を再読み込み
   (`com.apple.Terminal` など)のいずれかに一致すればよい
 - 手動で色を付けた・消したウィンドウ、一度ルールで色が付いたウィンドウには再適用しない
 - 変更後は `wincolor reload` かメニューの「再読み込み」
+- `size`(開いた時のウィンドウの大きさ)は Linux 版だけの項目で、macOS 版は読み飛ばす
 
 ### ランチャー
 

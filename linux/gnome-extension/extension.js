@@ -85,6 +85,11 @@ const RELOAD_DEBOUNCE_MS = 500;  // 設定ファイル変更 → 再読み込み
 const LAUNCH_FALLBACK_GRACE_MS = 1500;  // PID 不一致の新規窓が出てから、PID 一致の窓をさらに待つ時間
 const LAUNCH_MAX_TIMEOUT_MS = 120000;
 
+// 自動ルールの size ("幅x高さ"。論理ピクセル)。配列ではなく文字列にしているのは、Windows 版の
+// rules.json の読み込みが最初の "]" で rules 配列を打ち切るため
+const SIZE_RE = /^\s*(\d{1,5})\s*[x×]\s*(\d{1,5})\s*$/i;
+const SIZE_RULE_WINDOW_MS = 10000;  // 新しい窓に size のルールを照合し続ける時間 (タイトルは後から付くため)
+
 const DBUS_PATH = '/tryandhappy/WindowColorTag';
 const DBUS_IFACE = `
 <node>
@@ -358,9 +363,12 @@ export default class WindowColorTagExtension extends Extension {
     }
 
     // shared/rules.json を読む。形式は Windows 版と同じ:
-    //   { "rules": [ { "title": "正規表現", "exe": "正規表現", "color": "プリセット名 or #RRGGBB" } ] }
+    //   { "rules": [ { "title": "正規表現", "exe": "正規表現", "color": "プリセット名 or #RRGGBB",
+    //                  "size": "幅x高さ" } ] }
     // title / exe は片方だけでも可 (大文字小文字無視)。Linux では exe をプロセス名と
-    // WM_CLASS (Wayland の app-id) の両方に対して照合する。上のルールが優先
+    // WM_CLASS (Wayland の app-id) の両方に対して照合する。上のルールが優先。
+    // color / size も片方だけでも可 (size は Linux 版のみ。開いた時のウィンドウの大きさ)。
+    // color と size は別々に照合し、それぞれを持つルールのうち最初に一致したものを使う
     _loadRules() {
         const found = this._readFirstJson('rules.json');
         this._rulesPath = found?.path ?? null;
@@ -372,12 +380,18 @@ export default class WindowColorTagExtension extends Extension {
             const title = typeof r.title === 'string' && r.title !== '' ? r.title : null;
             const exe = typeof r.exe === 'string' && r.exe !== '' ? r.exe : null;
             const color = typeof r.color === 'string' ? r.color : '';
-            if ((!title && !exe) || !color) {
-                console.warn(`[window-color-tag] rules[${i}]: needs title and/or exe, and color; skipped`);
+            const hasSize = r.size !== undefined && r.size !== null && r.size !== '';
+            const size = hasSize ? this._parseSize(r.size) : null;
+            if ((!title && !exe) || (!color && !hasSize)) {
+                console.warn(`[window-color-tag] rules[${i}]: needs title and/or exe, and color and/or size; skipped`);
                 return;
             }
-            if (!this._resolveColor(color)) {
+            if (color && !this._resolveColor(color)) {
                 console.warn(`[window-color-tag] rules[${i}]: unknown color "${color}"; skipped`);
+                return;
+            }
+            if (hasSize && !size) {
+                console.warn(`[window-color-tag] rules[${i}]: invalid size ${JSON.stringify(r.size)} (use "WIDTHxHEIGHT", e.g. "1500x1100"); skipped`);
                 return;
             }
             try {
@@ -386,13 +400,25 @@ export default class WindowColorTagExtension extends Extension {
                     exe: exe ? new RegExp(exe, 'i') : null,
                     titleSrc: title ?? '',
                     exeSrc: exe ?? '',
-                    color,
+                    color: color || null,
+                    size,
+                    sizeSrc: size ? `${size.width}x${size.height}` : '',
                 });
             } catch (e) {
                 console.warn(`[window-color-tag] rules[${i}]: invalid regex (${e.message}); skipped`);
             }
         });
         return rules;
+    }
+
+    // ルールの size ("1500x1100" など) を {width, height} にする。不正なら null
+    _parseSize(spec) {
+        const m = typeof spec === 'string' ? SIZE_RE.exec(spec) : null;
+        if (!m)
+            return null;
+        const width = Number(m[1]);
+        const height = Number(m[2]);
+        return width > 0 && height > 0 ? {width, height} : null;
     }
 
     // プリセット名 (大文字小文字無視) / ラベル / #RRGGBB を {name, hex} に解決する。
@@ -481,11 +507,11 @@ export default class WindowColorTagExtension extends Extension {
         return lines.join('\n');
     }
 
-    // 読み込み済みの自動ルール一覧 (title / exe / color)。先頭行に読み込み元を出す
+    // 読み込み済みの自動ルール一覧 (title / exe / color / size)。先頭行に読み込み元を出す
     Rules() {
         const lines = [`# source: ${this._rulesPath ?? 'none'}`];
         for (const r of this._rules)
-            lines.push(`${r.titleSrc || '-'}\t${r.exeSrc || '-'}\t${r.color}`);
+            lines.push(`${r.titleSrc || '-'}\t${r.exeSrc || '-'}\t${r.color ?? '-'}\t${r.sizeSrc || '-'}`);
         return lines.join('\n');
     }
 
@@ -618,9 +644,15 @@ export default class WindowColorTagExtension extends Extension {
     _startRules() {
         this._ruleDone = new WeakSet();  // MetaWindow。unmanaged 後は GC に任せる
         this._watched = new Map();       // MetaWindow -> signal ids
+        this._sizeWatch = new Map();     // MetaWindow -> size のルールを照合中の新しい窓 (_watchWindowSize)
         this._windowCreatedId = global.display.connect('window-created', (_display, win) => {
             this._onWindowCreatedForLaunch(win);
             this._watchWindow(win);
+            try {
+                this._watchWindowSize(win);
+            } catch (e) {
+                console.error(e, 'wincolor: failed to watch window for size rules');
+            }
         });
         for (const actor of global.get_window_actors())
             this._watchWindow(actor.meta_window);
@@ -635,6 +667,11 @@ export default class WindowColorTagExtension extends Extension {
             for (const win of [...this._watched.keys()])
                 this._unwatchWindow(win);
             this._watched = null;
+        }
+        if (this._sizeWatch) {
+            for (const win of [...this._sizeWatch.keys()])
+                this._unwatchWindowSize(win);
+            this._sizeWatch = null;
         }
         this._ruleDone = null;
     }
@@ -676,16 +713,10 @@ export default class WindowColorTagExtension extends Extension {
         const title = win.get_title() ?? '';
         if (title === '')
             return;  // Wayland ではタイトルが後から付くので、付いてから照合する
-        const wmClass = win.get_wm_class() ?? '';
-        let exe = null;  // 必要になった時だけ /proc を読む
+        const ctx = {title, wmClass: win.get_wm_class() ?? '', exe: null};
         for (const r of this._rules) {
-            if (r.title && !r.title.test(title))
+            if (!r.color || !this._ruleMatches(r, win, ctx))
                 continue;
-            if (r.exe) {
-                exe ??= this._processName(win);
-                if (!r.exe.test(exe) && !r.exe.test(wmClass))
-                    continue;
-            }
             const color = this._resolveColor(r.color);
             if (!color)
                 continue;
@@ -694,6 +725,144 @@ export default class WindowColorTagExtension extends Extension {
             this._addTag(win, color);
             return;
         }
+    }
+
+    // ルール r の title / exe が窓に一致するか。ctx = {title, wmClass, exe} は 1 回の照合の間
+    // 使い回す (exe は必要になった時だけ /proc を読んで埋める)
+    _ruleMatches(r, win, ctx) {
+        if (r.title && !r.title.test(ctx.title))
+            return false;
+        if (r.exe) {
+            ctx.exe ??= this._processName(win);
+            if (!r.exe.test(ctx.exe) && !r.exe.test(ctx.wmClass))
+                return false;
+        }
+        return true;
+    }
+
+    // ---- size rules ----
+
+    // ルールの size は「開いた時の大きさ」。新しく開いた窓にだけ、開いてから SIZE_RULE_WINDOW_MS の
+    // 間に最初に一致したルールの大きさを 1 度だけ当てる。その後に手で変えた大きさには干渉しない。
+    // 拡張の有効化や rules.json の再読み込みの時点で開いていた窓には当てない。
+    // 色のルールとは別に照合する (手動で色を付けた窓、ランチャーで開いた窓にも当てる)
+    _watchWindowSize(win) {
+        if (!win || !this._sizeWatch || this._sizeWatch.has(win) || !this._rules?.some(r => r.size))
+            return;
+        const st = {ids: [], timeoutId: 0, evalId: 0, resizeId: 0, target: null, shown: false};
+        st.ids.push(win.connect('notify::title', () => this._evaluateSizeRules(win)));
+        st.ids.push(win.connect('notify::wm-class', () => this._evaluateSizeRules(win)));
+        st.ids.push(win.connect('shown', () => {
+            st.shown = true;
+            this._settleSize(win);
+        }));
+        st.ids.push(win.connect('unmanaged', () => this._unwatchWindowSize(win)));
+        st.timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SIZE_RULE_WINDOW_MS, () => {
+            st.timeoutId = 0;
+            this._unwatchWindowSize(win);
+            return GLib.SOURCE_REMOVE;
+        });
+        // 'window-created' の中では窓の大きさに触らない。生成の途中の窓を configure させるのを
+        // 避けるため (この中で呼んで安全かどうかは確かめていない。確かめたのは通知とアイドルから
+        // 呼ぶ場合だけ)。Wayland の窓はこの後のタイトル / app-id の通知で照合する。X11 の窓は
+        // 生成時点でどちらも付いていて通知が来ないので、アイドルでも 1 度照合する
+        st.evalId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            st.evalId = 0;
+            this._evaluateSizeRules(win);
+            return GLib.SOURCE_REMOVE;
+        });
+        this._sizeWatch.set(win, st);
+    }
+
+    _unwatchWindowSize(win) {
+        const st = this._sizeWatch?.get(win);
+        if (!st)
+            return;
+        for (const id of st.ids)
+            win.disconnect(id);
+        for (const key of ['timeoutId', 'evalId', 'resizeId']) {
+            if (st[key])
+                GLib.source_remove(st[key]);
+            st[key] = 0;
+        }
+        this._sizeWatch.delete(win);
+    }
+
+    _evaluateSizeRules(win) {
+        const st = this._sizeWatch?.get(win);
+        if (!st || st.target)
+            return;
+        // アプリ本体の窓だけ (ダイアログ・メニュー・タスクバーに出ない窓は対象外)
+        if (win.get_window_type() !== Meta.WindowType.NORMAL || win.is_skip_taskbar() ||
+            win.get_transient_for())
+            return;
+        const ctx = {title: win.get_title() ?? '', wmClass: win.get_wm_class() ?? '', exe: null};
+        // タイトルが空の間は、title を見るルールを保留する (Wayland ではタイトルが後から付く)
+        const rule = this._rules.find(r =>
+            r.size && !(r.title && ctx.title === '') && this._ruleMatches(r, win, ctx));
+        if (!rule)
+            return;
+        st.target = rule.size;
+
+        if (st.shown) {
+            // 表示後に一致した (タイトルが後から変わった窓)
+            this._settleSize(win);
+            return;
+        }
+        // Wayland の窓は最初の描画まで大きさを持たない。ここで指示すると最初の configure に乗り、
+        // 開いた瞬間から指定の大きさになる。位置は mutter がその大きさで決める (渡した 0,0 は
+        // 使われない。実測は docs/spec.md)。従ったかどうかは表示された時 (_settleSize) に確かめる。
+        // X11 の窓は表示前に大きさを変えても、表示の時にアプリの求めた大きさへ戻される (実測) ので、
+        // 表示を待つ
+        const frame = win.get_frame_rect();
+        if (win.get_client_type() === Meta.WindowClientType.WAYLAND &&
+            frame.width <= 0 && frame.height <= 0 &&
+            !win.is_maximized() && !win.is_fullscreen())
+            win.move_resize_frame(false, 0, 0, st.target.width, st.target.height);
+    }
+
+    // size を当てる窓が表示された後。指定の大きさになっていれば監視を終える。なっていなければ
+    // (X11 の窓、タイトルが表示後に一致した窓、描画前の指示に従わなかった窓) ここで直す。
+    // 最大化・全画面で開いた窓はそのままにする
+    _settleSize(win) {
+        const st = this._sizeWatch?.get(win);
+        if (!st?.target || !st.shown)
+            return;
+        const frame = win.get_frame_rect();
+        if ((frame.width === st.target.width && frame.height === st.target.height) ||
+            win.is_maximized() || win.is_fullscreen())
+            this._unwatchWindowSize(win);
+        else
+            this._scheduleResize(win, st);
+    }
+
+    // 表示済みの窓の大きさを直す。通知の処理の途中で mutter に戻らないよう、アイドルに回す。
+    // 試すのは 1 度だけで、そこで監視を終える (アプリが従わなければそのまま)
+    _scheduleResize(win, st) {
+        if (st.resizeId)
+            return;
+        st.resizeId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            st.resizeId = 0;
+            const target = st.target;
+            this._unwatchWindowSize(win);
+            this._resizeKeepingCenter(win, target);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    // 窓の中心を保ったまま大きさを変える。作業領域からはみ出すなら中へ寄せる。
+    // 最大化・全画面で開いた窓はそのままにする
+    _resizeKeepingCenter(win, {width, height}) {
+        if (win.is_maximized() || win.is_fullscreen())
+            return;
+        const frame = win.get_frame_rect();
+        if (frame.width === width && frame.height === height)
+            return;
+        const area = win.get_work_area_current_monitor();
+        const fit = (pos, len, lo, room) => Math.max(lo, Math.min(pos, lo + room - len));
+        const x = fit(frame.x + Math.round((frame.width - width) / 2), width, area.x, area.width);
+        const y = fit(frame.y + Math.round((frame.height - height) / 2), height, area.y, area.height);
+        win.move_resize_frame(false, x, y, width, height);
     }
 
     // ウィンドウの実行ファイル名 (/proc/<pid>/exe の basename、無理なら comm)。不明なら ''

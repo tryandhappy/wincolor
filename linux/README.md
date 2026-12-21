@@ -153,7 +153,7 @@ wincolor focused next|prev    # パレットを順送り/逆送り (末尾の次
 wincolor focused off
 wincolor clear-all            # 全部消す
 wincolor run <色> <コマンド...>  # コマンドを起動し、そのウィンドウに色を付ける (ランチャー)
-wincolor rules                # 読み込み済みの自動ルール一覧
+wincolor rules                # 読み込み済みの自動ルール一覧 (title / exe / color / size)
 wincolor reload               # colors.json / rules.json を再読み込み
 ```
 
@@ -177,14 +177,17 @@ wincolor reload               # colors.json / rules.json を再読み込み
 ## 自動ルール
 
 `~/.config/wincolor/rules.json`(`install.sh` が雛形を置く。形式は Windows 版と共通の
-`shared/rules.json`)にルールを書くと、条件に合う新しいウィンドウへ自動で色が付く:
+`shared/rules.json`)にルールを書くと、条件に合う新しいウィンドウへ自動で色が付く。
+`size` を書くと、その大きさで開く:
 
 ```json
 {
   "rules": [
     { "title": "本番|prod", "color": "red" },
     { "exe": "keepass", "color": "purple" },
-    { "title": "ステージング", "exe": "chrome|firefox", "color": "orange" }
+    { "title": "ステージング", "exe": "chrome|firefox", "color": "orange" },
+    { "exe": "chrome-gemini\\.google\\.com__app-Default", "color": "green", "size": "1500x1100" },
+    { "exe": "gnome-calculator", "size": "700x900" }
   ]
 }
 ```
@@ -193,12 +196,38 @@ wincolor reload               # colors.json / rules.json を再読み込み
 - `exe` はプロセス名(`/proc/<pid>/exe` の basename、読めなければ `comm`)と WM_CLASS
   (Wayland の app-id。`wincolor list` の 2 列目)のどちらかに一致すればよい
 - `color` はプリセット名 / ラベル / `#RRGGBB`
+- `color` と `size` は片方だけでも可。別々に照合し、それぞれを持つルールのうち最初に一致したものを使う
 - 手動で色を付けた・消したウィンドウ、一度ルールで色が付いたウィンドウには再適用しない
   (タイトルが変わっても色は変わらない)
 - ファイルを保存すると自動で再読み込みされる(`wincolor reload` で明示的にも可)。
   読み込み元と件数は `wincolor rules` で確認できる。不正な正規表現や未知の色のルールは
   スキップされ、`journalctl --user -f -o cat /usr/bin/gnome-shell` に警告が出る
 - 探索順は `~/.config/wincolor/rules.json` → 拡張ディレクトリ → リポジトリの `shared/rules.json`
+
+### 開いた時のウィンドウの大きさ(`size`)
+
+`"size": "幅x高さ"`(例 `"1500x1100"`)を書くと、条件に合う新しいウィンドウをその大きさで開く。
+アプリが前回の大きさを覚えていても、開くたびに指定の大きさに戻る。
+
+- 大きさはウィンドウの見えている枠(タイトルバーを含み、影は含まない)の論理ピクセル。
+  表示倍率 125% の画面では、物理ピクセルはその 1.25 倍になる
+  - Chrome が覚えている大きさ(`Preferences` の `app_window_placement`、`--window-size`、
+    `window.outerWidth`)は影を含むので、同じ窓でも枠より大きい値になる
+- 当てるのは新しく開いたウィンドウだけで、開いた時の 1 度だけ。その後に手で変えた大きさには干渉しない。
+  拡張を有効にした時点や `rules.json` を保存した時点で開いていたウィンドウは変えない
+- Wayland のアプリは、最初の描画の前に大きさを伝えるので、開いた瞬間から指定の大きさになる
+  (位置は GNOME がその大きさで決める)。X11 のアプリは、表示された直後に大きさが変わる
+- 対象はアプリ本体のウィンドウだけ(ダイアログやメニューは対象外)。最大化・全画面で開いた
+  ウィンドウはそのままにする
+- Chrome のアプリ窓(`--app=URL`)のページが `window.open` で開くポップアップ(ログイン画面など)は、
+  元の窓と同じ WM_CLASS の独立したウィンドウなので見分けられず、同じ大きさで開く
+- `title` で指定した場合は、開いてから 10 秒以内にタイトルが一致した時に当てる
+  (それより後にタイトルが変わっても大きさは変えない)
+- 色の付け方とは独立している。手動で色を付けたウィンドウや `wincolor run` で開いたウィンドウにも当たる
+- 値は文字列で書く(`[1500, 1100]` のような配列は不可。Windows 版が `rules.json` を読むとき、
+  最初の `]` でルールの並びを打ち切るため)。`size` は Linux 版だけの項目で、他の OS は読み飛ばす
+- 文字セル単位でしか大きさが変わらないアプリ(xterm など)は、近い大きさになる。
+  作業領域より大きい値を書いた場合の扱いは GNOME 任せ(画面いっぱいに広げられることがある)
 
 ## ショートカットから色付きで起動(ランチャー)
 
