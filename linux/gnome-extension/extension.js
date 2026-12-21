@@ -749,6 +749,10 @@ export default class WindowColorTagExtension extends Extension {
     _watchWindowSize(win) {
         if (!win || !this._sizeWatch || this._sizeWatch.has(win) || !this._rules?.some(r => r.size))
             return;
+        // メニュー・ツールチップなど通常の窓でないものは、最初から監視しない (窓の型は生成時点で
+        // 付いている。開くたびに監視を張って 10 秒後に外すだけになるのを避ける)
+        if (win.get_window_type() !== Meta.WindowType.NORMAL)
+            return;
         const st = {ids: [], timeoutId: 0, evalId: 0, resizeId: 0, target: null, shown: false};
         st.ids.push(win.connect('notify::title', () => this._evaluateSizeRules(win)));
         st.ids.push(win.connect('notify::wm-class', () => this._evaluateSizeRules(win)));
