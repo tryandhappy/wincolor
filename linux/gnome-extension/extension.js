@@ -15,18 +15,23 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 
 const BORDER_WIDTH = 4;       // 枠はウィンドウの内側に重ねる (最大化しても画面の外に出ない)
-const CORNER_RADIUS = 14;     // 枠の外周と色タイントの、上端の角丸 (ウィンドウ上端の角に合わせる)
+const CORNER_RADIUS = 14;     // 枠の外周と色タイントの、上端の角丸の既定値 (ウィンドウ上端の角に合わせる)
 const TINT_HEIGHT = 40;      // 色タイントの高さの既定値 (Chrome 通常窓のタブ列の高さ)
 const TINT_OPACITY = 80;     // 0-255
 const PIXEL_EPSILON = 0.01;  // 物理ピクセルの丸めで許す誤差 (倍率は float 由来で、整数になるはずの積に誤差が乗る)
 
-// Chrome のアプリ窓はタイトルバーが通常窓のタブ列より低く、既定の高さでは中身にはみ出す。
-// アプリが自前で描く窓 (CSD) の高さをコンポジタから知る手段は無いので、WM_CLASS (Wayland の
-// app-id) で見分けて実測値を当てる。値は Chrome 159 での実測 (論理ピクセル。docs/spec.md 参照)。
-// Chrome の更新でタイトルバーの高さが変わったら、ここを直す
-const CHROME_APP_TINT_HEIGHTS = [
-    {re: /^chrome-[a-p]{32}-/, height: 26},  // インストールしたアプリ (PWA): chrome-<アプリ ID>-<プロファイル>
-    {re: /^chrome-.+__.*-/,    height: 23},  // --app=URL で開いた窓: chrome-<ホスト>__<パス>-<プロファイル>
+// Chrome のアプリ窓は、既定の寸法では合わない。アプリが自前で描く窓 (CSD) の寸法をコンポジタから
+// 知る手段は無いので、WM_CLASS (Wayland の app-id) で見分けて実測値を当てる。値は Chrome 159 での
+// 実測 (論理ピクセル。docs/spec.md 参照)。Chrome の更新で寸法が変わったら、ここを直す
+//   tintHeight: タイトルバーの高さ。通常窓のタブ列より低く、既定の高さでは中身にはみ出す
+//   radius:     上端の角丸。Chrome のテーマが「クラシック」(GTK テーマを使わない) だと窓の角は 8px で、
+//               既定の 14px では窓の角が枠の外にはみ出す (タイトルバーが明るい色のアプリで目立つ)。
+//               「GTK」テーマの Chrome は 14px だが、8px でも外に出るのは枠の色だけ
+const CHROME_APP_WINDOWS = [
+    // インストールしたアプリ (PWA): chrome-<アプリ ID>-<プロファイル>
+    {re: /^chrome-[a-p]{32}-/, tintHeight: 26, radius: 8},
+    // --app=URL で開いた窓: chrome-<ホスト>__<パス>-<プロファイル>
+    {re: /^chrome-.+__.*-/,    tintHeight: 23, radius: 8},
 ];
 
 const SWATCH_SIZE = 24;
@@ -1463,7 +1468,7 @@ export default class WindowColorTagExtension extends Extension {
 
         const tag = {
             name: color.name, hex: color.hex, border, tint, actor, winIds: [], actorIds: [],
-            square: win.is_maximized() || win.is_fullscreen(),   // 四隅を直角にするか (_applyStyle)
+            radius: this._cornerRadius(win),   // 上端の角丸 (_applyStyle)
         };
         this._tags.set(win, tag);
         this._applyStyle(tag);
@@ -1502,10 +1507,9 @@ export default class WindowColorTagExtension extends Extension {
     }
 
     // 角を丸めるのは上端だけ。下端は Chrome や GTK3 の窓が直角で、枠を丸めると窓の角が枠の外に
-    // はみ出して見える (下端も丸い libadwaita の窓では、直角の枠の角が窓の外に少し出る)。
-    // 最大化・全画面の窓は四隅とも直角にする
+    // はみ出して見える (下端も丸い libadwaita の窓では、直角の枠の角が窓の外に少し出る)
     _applyStyle(tag) {
-        const radius = tag.square ? 0 : CORNER_RADIUS;
+        const radius = tag.radius;
         tag.border.set_style(
             `border: ${BORDER_WIDTH}px solid ${tag.hex}; ` +
             `border-radius: ${radius}px ${radius}px 0 0;`);
@@ -1523,9 +1527,9 @@ export default class WindowColorTagExtension extends Extension {
         tag.tint.visible = visible;
         if (!visible)
             return;
-        const square = win.is_maximized() || win.is_fullscreen();
-        if (square !== tag.square) {
-            tag.square = square;
+        const radius = this._cornerRadius(win);
+        if (radius !== tag.radius) {
+            tag.radius = radius;
             this._applyStyle(tag);
         }
         const frame = win.get_frame_rect();
@@ -1595,8 +1599,20 @@ export default class WindowColorTagExtension extends Extension {
             if (h > 0)
                 return h;
         }
+        return this._chromeAppWindow(win)?.tintHeight ?? TINT_HEIGHT;
+    }
+
+    // 枠と色タイントの、上端の角丸。最大化・全画面の窓は四隅とも直角にする
+    _cornerRadius(win) {
+        if (win.is_maximized() || win.is_fullscreen())
+            return 0;
+        return this._chromeAppWindow(win)?.radius ?? CORNER_RADIUS;
+    }
+
+    // Chrome のアプリ窓なら CHROME_APP_WINDOWS の該当行、違えば undefined
+    _chromeAppWindow(win) {
         const wmClass = win.get_wm_class() ?? '';
-        return CHROME_APP_TINT_HEIGHTS.find(e => e.re.test(wmClass))?.height ?? TINT_HEIGHT;
+        return CHROME_APP_WINDOWS.find(e => e.re.test(wmClass));
     }
 
     _restackAll() {

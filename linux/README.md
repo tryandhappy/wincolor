@@ -16,7 +16,8 @@ GNOME Shell 拡張機能 + CLI ラッパー。
 Wayland ネイティブウィンドウは外部プロセスから直接ウィンドウを装飾できないため、
 GNOME Shell 拡張として動かし、mutter 内部の `window_group` に
 
-- 枠(`St.Widget` + CSS border、幅4px。ウィンドウの内側に重ねる。上端の角丸14px、下端は直角)
+- 枠(`St.Widget` + CSS border、幅4px。ウィンドウの内側に重ねる。上端の角丸は既定 14px、
+  Chrome のアプリ窓は 8px。下端は直角)
 - タイトルバー相当の色タイント(半透明。上端 40px が既定)
 
 を重ねて表示し、`position-changed` / `size-changed` に追従させている。
@@ -30,7 +31,7 @@ GNOME Shell 拡張として動かし、mutter 内部の `window_group` に
 - mutter が枠を描く窓(X11 アプリなど): フレームとクライアント領域の差(xterm で 37px)
 - Chrome でインストールしたアプリの窓: 26px / Chrome を `--app=URL` で開いた窓: 23px
   (WM_CLASS で見分けて実測値を当てる。Chrome の更新で高さが変わったら `extension.js` の
-  `CHROME_APP_TINT_HEIGHTS` を直す)
+  `CHROME_APP_WINDOWS` を直す。角丸の 8px も同じ表)
 
 CSD(クライアント側装飾)アプリはタイトルバー右クリックが効かないため、
 `Super+C` で mutter ネイティブのキーバインドからウィンドウメニューを開けるようにしてある。
