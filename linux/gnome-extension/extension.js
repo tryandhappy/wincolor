@@ -95,6 +95,65 @@ const LAUNCH_MAX_TIMEOUT_MS = 120000;
 const SIZE_RE = /^\s*(\d{1,5})\s*[x×]\s*(\d{1,5})\s*$/i;
 const SIZE_RULE_WINDOW_MS = 10000;  // 新しい窓に size のルールを照合し続ける時間 (タイトルは後から付くため)
 
+// ---- SAVE ボタンが rules.json に書くアプリ用ルール ----
+//
+// スウォッチ行の SAVE ボタンは、窓のアプリを今の色で開く自動ルールを rules.json に保存する。
+// アプリは WM_CLASS (Wayland の app-id) で見分け、それに完全一致する exe だけのルール
+// { "exe": "^<WM_CLASS>$", "color": "<色>" } を作る。ボタンが作り・書き換え・消すのは
+// この形のルールだけで、手書きのルールは触らない
+
+const REGEX_SPECIALS = /[.*+?^${}()|[\]\\]/g;
+
+function appRulePattern(wmClass) {
+    return `^${wmClass.replace(REGEX_SPECIALS, '\\$&')}$`;
+}
+
+// rules.json の値が、空でない文字列ならそれを、違えば null を返す (_loadRules と同じ見方)
+function ruleStr(v) {
+    return typeof v === 'string' && v !== '' ? v : null;
+}
+
+function isAppRule(r, pattern) {
+    return r !== null && typeof r === 'object' &&
+           ruleStr(r.exe) === pattern && !ruleStr(r.title) && ruleStr(r.color) !== null;
+}
+
+// rules.json の rules 配列 (生の JSON) を書き換えて、アプリ用ルール (exe が pattern) に color を
+// 保存する。color が null なら保存を消す。配列を変えたら true を返す。
+//   - 既にあれば色だけ変える (size などは残す)。消すときも size があれば色だけ外す
+//   - 無ければ末尾に足す。title を持つ手書きのルール (「本番は赤」など) を優先するため
+//   - ただし上のルールが優先なので、同じ窓に一致する title 無しの色ルール (matchesWindow(r) が真。
+//     手書きの { "exe": "chrome-…-" } など) が上にあると、保存が効かない。その場合は、
+//     一致する最初のルールの直前に置く (title を持つルールとの上下は変わらない)
+function editAppRule(list, pattern, color, matchesWindow) {
+    const i = list.findIndex(r => isAppRule(r, pattern));
+    if (color === null) {
+        if (i < 0)
+            return false;
+        for (let k = list.length - 1; k >= i; k--) {
+            const r = list[k];
+            if (!isAppRule(r, pattern))
+                continue;
+            if (r.size !== undefined && r.size !== null && r.size !== '')
+                delete r.color;
+            else
+                list.splice(k, 1);
+        }
+        return true;
+    }
+    const j = list.findIndex((r, k) => k !== i && matchesWindow(r));
+    if (i >= 0 && (j < 0 || j > i)) {
+        if (list[i].color === color)
+            return false;
+        list[i].color = color;
+        return true;
+    }
+    const rule = i >= 0 ? list.splice(i, 1)[0] : {exe: pattern};   // i >= 0 なら j < i (j はずれない)
+    rule.color = color;
+    list.splice(j < 0 ? list.length : j, 0, rule);
+    return true;
+}
+
 const DBUS_PATH = '/tryandhappy/WindowColorTag';
 const DBUS_IFACE = `
 <node>
@@ -718,18 +777,25 @@ export default class WindowColorTagExtension extends Extension {
         const title = win.get_title() ?? '';
         if (title === '')
             return;  // Wayland ではタイトルが後から付くので、付いてから照合する
+        const color = this._ruleColorFor(win, title);
+        if (!color)
+            return;
+        this._ruleDone.add(win);
+        this._unwatchWindow(win);
+        this._addTag(win, color);
+    }
+
+    // 窓 (タイトルは title とみなす) に一致する最初の色ルールの色 {name, hex}。無ければ null
+    _ruleColorFor(win, title) {
         const ctx = {title, wmClass: win.get_wm_class() ?? '', exe: null};
-        for (const r of this._rules) {
+        for (const r of this._rules ?? []) {
             if (!r.color || !this._ruleMatches(r, win, ctx))
                 continue;
             const color = this._resolveColor(r.color);
-            if (!color)
-                continue;
-            this._ruleDone.add(win);
-            this._unwatchWindow(win);
-            this._addTag(win, color);
-            return;
+            if (color)
+                return color;
         }
+        return null;
     }
 
     // ルール r の title / exe が窓に一致するか。ctx = {title, wmClass, exe} は 1 回の照合の間
@@ -1012,7 +1078,137 @@ export default class WindowColorTagExtension extends Extension {
         });
         addSwatch(offBtn);
 
+        // SAVE: この窓のアプリを今の色で開くよう rules.json に保存する (色の無い窓なら保存を消す)。
+        // 保存済みなら、その色で塗って示す。保存する色も消す保存も無ければ押せない
+        const saved = this._savedAppColor(window);
+        const canSave = (window.get_wm_class() ?? '') !== '' && (!!current || !!saved);
+        const saveIcon = new St.Icon({icon_name: 'document-save-symbolic', icon_size: 12});
+        if (saved)
+            saveIcon.set_style(`color: ${this._textHexFor(saved.hex)};`);
+        const saveBtn = new St.Button({
+            width: SWATCH_SIZE,
+            height: SWATCH_SIZE,
+            can_focus: canFocus && canSave,
+            reactive: canSave,
+            track_hover: canSave,
+            opacity: canSave ? 255 : 80,
+            accessible_name: current ? 'SAVE: このアプリをこの色で開く' : 'SAVE: このアプリの色の保存を消す',
+            style: `border-radius: ${SWATCH_SIZE / 2}px; ` +
+                   (saved ? `background-color: ${saved.hex}; border: 2px solid transparent;`
+                       : 'border: 2px solid #888;'),
+            child: saveIcon,
+        });
+        saveBtn.connect('clicked', () => {
+            this._saveAppColor(window);
+            onDone();
+        });
+        addSwatch(saveBtn);
+
         return rows;
+    }
+
+    // ---- save app color (SAVE ボタン) ----
+
+    // 窓のアプリ用に保存してある色 {name, hex} (読み込み済みのルールから探す)。無ければ null
+    _savedAppColor(win) {
+        const wmClass = win.get_wm_class() ?? '';
+        if (wmClass === '')
+            return null;
+        const pattern = appRulePattern(wmClass);
+        const rule = this._rules.find(r => r.color && !r.titleSrc && r.exeSrc === pattern);
+        return rule ? this._resolveColor(rule.color) : null;
+    }
+
+    // 色 hex の上に載せるアイコンの色 (プリセットの textHex。無ければ明るさで白か黒)
+    _textHexFor(hex) {
+        const textHex = this._presets.find(p => p.hex === hex)?.textHex ?? '';
+        if (HEX_RE.test(textHex))
+            return textHex;
+        const n = parseInt(hex.slice(1), 16);
+        const luma = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 0xff) + 0.114 * (n & 0xff);
+        return luma > 150 ? '#000000' : '#FFFFFF';
+    }
+
+    // 窓のアプリ (WM_CLASS) を、窓の今の色で開く自動ルールをユーザー設定の rules.json に保存する。
+    // 色の無い窓なら、保存してあるルールを消す。書いたらすぐ読み込み直すので、同じアプリの
+    // まだ色を決めていない窓にも色が付く。結果は通知で知らせる
+    _saveAppColor(win) {
+        const wmClass = win.get_wm_class() ?? '';
+        if (wmClass === '')
+            return;
+        const tag = this._tags.get(win);
+        const color = tag ? (tag.name ?? tag.hex) : null;
+        const userPath = this._configCandidates('rules.json')[0];
+        let changed;
+        try {
+            const data = this._readRulesForEdit(userPath);
+            // 同じ窓に一致する、title 無しの色ルールか (editAppRule の matchesWindow)
+            const ctx = {title: '', wmClass, exe: null};
+            const matchesWindow = r => {
+                if (r === null || typeof r !== 'object' || ruleStr(r.title) ||
+                    !ruleStr(r.exe) || !ruleStr(r.color))
+                    return false;
+                try {
+                    return this._ruleMatches({title: null, exe: new RegExp(r.exe, 'i')}, win, ctx);
+                } catch {
+                    return false;   // 不正な正規表現のルールは、読み込みでも無視される
+                }
+            };
+            changed = editAppRule(data.rules, appRulePattern(wmClass), color, matchesWindow);
+            if (changed) {
+                GLib.mkdir_with_parents(GLib.path_get_dirname(userPath), 0o755);
+                // 既定のフラグなら、シンボリックリンクはリンク先を書き換える (リンクは残る)
+                Gio.File.new_for_path(userPath).replace_contents(
+                    new TextEncoder().encode(`${JSON.stringify(data, null, 2)}\n`),
+                    null, false, Gio.FileCreateFlags.NONE, null);
+            }
+        } catch (e) {
+            console.error(e, 'wincolor: failed to save app color');
+            Main.notify('色タグ', `保存できませんでした (${userPath}): ${e.message}`);
+            return;
+        }
+        if (changed)
+            this.Reload();
+
+        const label = c => {
+            const p = this._presets.find(q => q.hex === c.hex);
+            return p ? `${p.label} (${p.name})` : c.hex;
+        };
+        const app = Shell.WindowTracker.get_default().get_window_app(win)?.get_name() || wmClass;
+        const savedColor = color === null ? null : this._resolveColor(color);
+        // 保存した色と、ルール全体がこの窓に付ける色が違えば、それも知らせる
+        // (上にある title のルールや、保存を消しても残る手書きのルール)
+        const effective = this._ruleColorFor(win, win.get_title() ?? '');
+        let body;
+        if (savedColor) {
+            body = `「${app}」を ${label(savedColor)} で開くように保存しました`;
+            if (effective && effective.hex !== savedColor.hex)
+                body += `\n今のタイトルの窓には、上にあるルールの ${label(effective)} が付きます`;
+        } else {
+            body = `「${app}」の色の保存を消しました`;
+            if (effective)
+                body += `\n手書きのルールが残っているので、${label(effective)} で開きます`;
+        }
+        Main.notify('色タグ', body);
+    }
+
+    // ユーザー設定の rules.json を、書き換えるために読む。まだ無ければ、いま読み込んでいる
+    // ルール (拡張に同梱・リポジトリのもの) を引き継ぐ。ユーザー設定が JSON として読めない間は
+    // 例外にして、上書きで手書きの内容を消さない
+    _readRulesForEdit(userPath) {
+        const file = Gio.File.new_for_path(userPath);
+        let data;
+        if (file.query_exists(null)) {
+            const [, bytes] = file.load_contents(null);
+            data = JSON.parse(new TextDecoder().decode(bytes));
+        } else {
+            data = this._readFirstJson('rules.json')?.data ?? {};
+        }
+        if (data === null || typeof data !== 'object' || Array.isArray(data) ||
+            (data.rules !== undefined && !Array.isArray(data.rules)))
+            throw new Error('rules.json は {"rules": [...]} の形で書いてください');
+        data.rules ??= [];
+        return data;
     }
 
     // ---- dock / dash app menu ----
@@ -1171,9 +1367,9 @@ export default class WindowColorTagExtension extends Extension {
     _openCsdPalette(popup, parent, r, openedUp) {
         this._closeCsdPalette();
 
-        // メニュー窓の幅に収まる個数で折り返し、各行の個数をそろえる (12+11、8+8+7 など)
+        // メニュー窓の幅に収まる個数で折り返し、各行の個数をそろえる (12+12、8+8+8 など)
         const step = SWATCH_SIZE + 8;   // スウォッチ 1 個分の幅 (間隔込み)
-        const total = this._presets.length + 1;   // + 「消す」
+        const total = this._presets.length + 2;   // + 「消す」と SAVE
         const fit = Math.max(SWATCHES_PER_ROW,
             Math.floor((r.width - 2 * CSD_PALETTE_PADDING + 8) / step));
         const perRow = Math.ceil(total / Math.ceil(total / fit));
