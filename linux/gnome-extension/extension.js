@@ -766,6 +766,7 @@ export default class WindowColorTagExtension extends Extension {
         const ids = [
             win.connect('notify::title', () => this._evaluateRules(win)),
             win.connect('notify::wm-class', () => this._evaluateRules(win)),
+            win.connect('shown', () => this._evaluateRules(win)),   // _awaitsWmClass で待った窓
             win.connect('unmanaged', () => this._unwatchWindow(win)),
         ];
         this._watched.set(win, ids);
@@ -793,12 +794,25 @@ export default class WindowColorTagExtension extends Extension {
         const title = win.get_title() ?? '';
         if (title === '')
             return;  // Wayland ではタイトルが後から付くので、付いてから照合する
+        if (this._awaitsWmClass(win))
+            return;
         const color = this._ruleColorFor(win, title);
         if (!color)
             return;
         this._ruleDone.add(win);
         this._unwatchWindow(win);
         this._addTag(win, color);
+    }
+
+    // WM_CLASS (app-id) がこれから付くかもしれない窓か。Wayland ではタイトルが先に届くことがあり、
+    // その時点で照合すると、上にある WM_CLASS のルールを飛ばして、下にあるプロセス名やタイトルの
+    // ルールに決まってしまう。最初の描画 (それまでフレーム矩形は 0x0) までは WM_CLASS を待つ。
+    // 名乗らないアプリの窓は、表示された時 ('shown') に WM_CLASS 無しで照合する
+    _awaitsWmClass(win) {
+        if (win.get_wm_class() || win.get_client_type() !== Meta.WindowClientType.WAYLAND)
+            return false;
+        const frame = win.get_frame_rect();
+        return frame.width <= 0 && frame.height <= 0;
     }
 
     // 窓 (タイトルは title とみなす) に一致する最初の色ルールの色 {name, hex}。無ければ null
@@ -845,7 +859,10 @@ export default class WindowColorTagExtension extends Extension {
         st.ids.push(win.connect('notify::wm-class', () => this._evaluateSizeRules(win)));
         st.ids.push(win.connect('shown', () => {
             st.shown = true;
-            this._settleSize(win);
+            if (st.target)
+                this._settleSize(win);
+            else
+                this._evaluateSizeRules(win);   // _awaitsWmClass で待った窓
         }));
         st.ids.push(win.connect('unmanaged', () => this._unwatchWindowSize(win)));
         st.timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SIZE_RULE_WINDOW_MS, () => {
@@ -885,7 +902,7 @@ export default class WindowColorTagExtension extends Extension {
             return;
         // アプリ本体の窓だけ (ダイアログ・メニュー・タスクバーに出ない窓は対象外)
         if (win.get_window_type() !== Meta.WindowType.NORMAL || win.is_skip_taskbar() ||
-            win.get_transient_for())
+            win.get_transient_for() || this._awaitsWmClass(win))
             return;
         const ctx = {title: win.get_title() ?? '', wmClass: win.get_wm_class() ?? '', exe: null};
         // タイトルが空の間は、title を見るルールを保留する (Wayland ではタイトルが後から付く)
