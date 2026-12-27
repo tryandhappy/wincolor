@@ -331,17 +331,36 @@ final class Tagger: NSObject, NSMenuDelegate {
         menu.addItem(NSMenuItem(title: "終了", action: #selector(menuQuit), keyEquivalent: "q").withTarget(self))
     }
 
-    /// 対象窓用の色メニュー (プリセット + 既定に戻す)
+    /// 対象窓用の色メニュー (プリセット + 既定に戻す)。
+    /// 縦 1 列に並べると画面に収まらないので、色系 (group) ごとのサブメニューに分ける。
+    /// group の無い色 (colors.json に手で足した色など) は直接並べる
     func colorMenu(for id: CGWindowID) -> NSMenu {
         let m = NSMenu()
         let current = tags[id]?.color.hex
+        var groups: [String: NSMenuItem] = [:]
         for p in palette.presets {
             let mi = NSMenuItem(title: "\(p.label) (\(p.name))", action: #selector(menuPickColor(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = ["id": NSNumber(value: id), "hex": p.hex] as [String: Any]
             mi.image = swatchImage(NSColor(hex: p.hex) ?? .gray)
             mi.state = (p.hex == current) ? .on : .off
-            m.addItem(mi)
+            guard let group = p.group, !group.isEmpty else {
+                m.addItem(mi)
+                continue
+            }
+            let parent: NSMenuItem
+            if let found = groups[group] {
+                parent = found
+            } else {
+                parent = NSMenuItem(title: group, action: nil, keyEquivalent: "")
+                parent.submenu = NSMenu()
+                groups[group] = parent
+                m.addItem(parent)
+            }
+            parent.submenu?.addItem(mi)
+            // 見出しの色は 3 番目の色 (薄すぎず濃すぎず、色系が分かりやすい)。今の色を含む色系にも印を付ける
+            if (parent.submenu?.items.count ?? 0) <= 3 { parent.image = mi.image }
+            if mi.state == .on { parent.state = .on }
         }
         m.addItem(.separator())
         let off = NSMenuItem(title: "既定に戻す", action: #selector(menuClearColor(_:)), keyEquivalent: "")

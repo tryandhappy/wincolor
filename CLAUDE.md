@@ -53,6 +53,8 @@
 - 構文チェック: `AutoHotkey64.exe /ErrorStdOut /validate windows\wincolor.ahk`(exit 0 で成功)
   - AutoHotkey の起動は **PowerShell から**行う。Git Bash は `/ErrorStdOut` 等のスイッチを
     パスに変換してしまい、AutoHotkey がスクリプト名と誤認してダイアログを出したまま止まる
+- Windows が手元に無いときは、wine を入れた使い捨てコンテナ(Debian + wine + Xvfb)と AutoHotkey の zip で、
+  `/validate` とメニューの表示・着色まで確認できる(DWM の色と Windows 11 の見た目は確認できない)
 - 実窓を巻き込む検証(Alt+Tab の送信など)は、必ず `OnExit` で修飾キーを離す・数秒で自動終了する
   安全弁を入れた使い捨てスクリプトで行う(固まると Alt が押下されたままになる)
 - Alt+Tab 一覧のサムネイルにはオーバーレイ枠は写らない。一覧上での識別はウィンドウアイコンの

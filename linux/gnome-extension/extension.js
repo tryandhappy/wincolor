@@ -3,6 +3,7 @@ import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
+import Mtk from 'gi://Mtk';
 import Shell from 'gi://Shell';
 import Clutter from 'gi://Clutter';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -59,7 +60,8 @@ const WS_THUMB_BORDER_PX = 3;
 const WS_THUMB_RADIUS_PX = 4;
 
 // 組み込み既定パレット。shared/colors.json が読めない場合のみ使用する
-// (内容は shared/colors.json と同一に保つ。Windows 版の DefaultPresets() と同じ)
+// (内容は shared/colors.json と同一に保つ。Windows 版の DefaultPresets() と同じ。
+// group は Windows / macOS のメニューだけが使うので、ここには書かない)
 const DEFAULT_PRESETS = [
     {name: 'lightred',    label: '薄赤',       hex: '#FCBBB8', textHex: '#000000'},
     {name: 'salmon',      label: '鮭',         hex: '#FB9692', textHex: '#000000'},
@@ -284,7 +286,15 @@ export default class WindowColorTagExtension extends Extension {
                     console.error(e, 'wincolor: failed to add color section to app menu');
                 }
             }
-            return origMenuOpen.apply(this, args);
+            const result = origMenuOpen.apply(this, args);
+            if (this instanceof WindowMenu.WindowMenu) {
+                try {
+                    ext._keepMenuOnScreen(this);
+                } catch (e) {
+                    console.error(e, 'wincolor: failed to keep window menu on screen');
+                }
+            }
+            return result;
         };
 
         // Alt+Tab (アプリ切り替え / ウィンドウ切り替え / サムネイル一覧) の各項目にも色を反映する
@@ -1074,6 +1084,23 @@ export default class WindowColorTagExtension extends Extension {
     _appendColorRow(menu, window) {
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('色タグ'));
         menu.addMenuItem(this._buildSwatchItem(window, () => menu.close()));
+    }
+
+    // ウィンドウメニューが下にも上にも入らないときは、横に開かせる。
+    // 開いた直後 (描画の前) に呼ぶ。開く前は行間などのスタイルが未適用で、高さが小さく測れてしまう。
+    // BoxPointer は、上下に開くメニューの縦位置を直さず画面外にはみ出させるが、
+    // 横に開くメニューは作業領域に収まるよう縦にずらす (右に入らなければ左に開く)
+    _keepMenuOnScreen(menu) {
+        // 起点は直前に動かされたばかりで配置がまだなので、get_transformed_extents() は使えない
+        const {x, y, width, height} = menu.sourceActor;
+        const monitor = global.display.get_monitor_index_for_rect(
+            new Mtk.Rectangle({x, y, width, height}));
+        const area = Main.layoutManager.getWorkAreaForMonitor(monitor);
+        const [, , , menuHeight] = menu._boxPointer.get_preferred_size();
+        const fitsBelow = y + height + menuHeight <= area.y + area.height;
+        const fitsAbove = menuHeight < y - area.y;
+        if (!fitsBelow && !fitsAbove)
+            menu._boxPointer.updateArrowSide(St.Side.LEFT);
     }
 
     // 色スウォッチ (プリセット + 「消す」) を並べたメニュー項目を作る。
