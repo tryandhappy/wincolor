@@ -335,6 +335,7 @@ export default class WindowColorTagExtension extends Extension {
             this._sessionModeId = null;
         }
         this._stopCsdMenuWatch();
+        this._hideSwatchTip();
         this._stopConfigMonitors();
         this._cancelLaunches('extension disabled');
         this._stopRules();
@@ -1092,6 +1093,7 @@ export default class WindowColorTagExtension extends Extension {
                 this._addTag(window, {name: p.name, hex: p.hex});
                 onDone();
             });
+            this._addSwatchTip(btn, `${p.name} ${p.hex}`);
             addSwatch(btn);
         }
 
@@ -1138,6 +1140,53 @@ export default class WindowColorTagExtension extends Extension {
         addSwatch(saveBtn);
 
         return rows;
+    }
+
+    // ---- swatch tooltip ----
+
+    // スウォッチにマウスを乗せている間、色の英語名と HEX を出す。St にツールチップは無いので、
+    // Dash のアイコン名と同じ見た目 (dash-label) のラベルを自前で置く
+    _addSwatchTip(btn, text) {
+        const hide = () => {
+            if (this._swatchTip?.btn === btn)
+                this._hideSwatchTip();
+        };
+        btn.connect('notify::hover', () => {
+            if (btn.hover)
+                this._showSwatchTip(btn, text);
+            else
+                hide();
+        });
+        // 乗せたままメニューが閉じたとき
+        btn.connect('notify::mapped', hide);
+        btn.connect('destroy', hide);
+    }
+
+    // スウォッチのすぐ上に中央をそろえて出す。画面の上に入らなければ下に出し、左右は画面内に寄せる
+    _showSwatchTip(btn, text) {
+        this._hideSwatchTip();
+        const monitor = Main.layoutManager.findMonitorForActor(btn);
+        if (!this._tags || !btn.mapped || !monitor)
+            return;
+        const label = new St.Label({style_class: 'dash-label', text});
+        Main.uiGroup.add_child(label);   // 最後に足すので、メニューより手前になる
+        this._swatchTip = {btn, label};
+
+        const [x, y] = btn.get_transformed_position();
+        const [w, h] = btn.get_transformed_size();
+        const [, width] = label.get_preferred_width(-1);
+        const [, height] = label.get_preferred_height(width);
+        const gap = 4;
+        const above = y - gap - height;
+        label.set_position(
+            Math.round(Math.max(monitor.x,
+                Math.min(x + (w - width) / 2, monitor.x + monitor.width - width))),
+            Math.round(above >= monitor.y ? above : y + h + gap));
+    }
+
+    _hideSwatchTip() {
+        this._swatchTip?.label.destroy();
+        this._swatchTip = null;
     }
 
     // ---- save app color (SAVE ボタン) ----
