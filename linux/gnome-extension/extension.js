@@ -1413,7 +1413,7 @@ export default class WindowColorTagExtension extends Extension {
             }
         } catch (e) {
             console.error(e, 'wincolor: failed to save color');
-            Main.notify('色タグ', `保存できませんでした (${userPath}): ${e.message}`);
+            Main.notify('wincolor', `保存できませんでした (${userPath}): ${e.message}`);
             return;
         }
         if (changed)
@@ -1443,7 +1443,7 @@ export default class WindowColorTagExtension extends Extension {
             if (effective)
                 body += `\nほかのルールが残っているので、${label(effective)} で開きます`;
         }
-        Main.notify('色タグ', body);
+        Main.notify('wincolor', body);
     }
 
     // ユーザー設定の rules.json を、書き換えるために読む。まだ無ければ、いま読み込んでいる
