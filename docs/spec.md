@@ -144,9 +144,10 @@
     Yaru-dark。Chrome は「GTK」テーマ):
     上端は Chrome 通常窓 / PWA 窓 / xterm / 電卓が 14px、gedit が 16px。下端は Chrome 通常窓 /
     PWA 窓 / xterm / gedit が直角、電卓(libadwaita)が 15px
-  - Chrome のアプリ窓(PWA 窓と `--app=URL` 窓)だけ 8px にする(`CHROME_APP_WINDOWS` の `radius`。
+  - Chrome の窓(通常窓・PWA 窓・`--app=URL` 窓)だけ 8px にする(`CHROME_WINDOWS` の `radius`。
     WM_CLASS で見分ける。色タイントの高さと同じ表)
-    - きっかけ: 実機で、Chrome のアプリ窓の左上・右上の角が枠の外にはみ出していた
+    - きっかけ: 実機で、Chrome のアプリ窓の左上・右上の角が枠の外にはみ出していた。
+      通常窓は v0.4.4 まで 14px のままにしていたが、実機で同じはみ出しが目立ったので 8px にした
     - 原因: Chrome の窓の角丸は、Chrome のテーマ設定で変わる(通常窓・PWA 窓・`--app=URL` 窓とも同じ形)
       - 「GTK」(`extensions.theme.system_theme` が 1。テスト環境の新規プロファイルはこれ): 14px
       - 「クラシック」やテーマ拡張(同 0。実機はこれ): 8px
@@ -167,15 +168,17 @@
 
       - 125% の「枠 0.9」は上端の 1px(Chrome が窓を 1px 下から描く)で、半径によらない
       - PWA 窓と通常窓も 125% で同じ値(14px で窓 6.1、8px で窓 0.2)
-      - 修正後の拡張で確認: `--app=URL` 窓と PWA 窓は 8px(窓 0.2)、通常窓と xterm は 14px のまま。
+      - 修正後の拡張で確認: `--app=URL` 窓と PWA 窓は 8px(窓 0.2)、xterm は 14px のまま。
+        最大化で 0px、元に戻すと 8px
+      - 通常窓も修正前後を実測(左上・右上とも): 100% で窓 5.2 → 0.2、125% で窓 6.1 → 0.2。
         最大化で 0px、元に戻すと 8px
     - 制限
-      - Chrome のテーマは見分けていない。GTK テーマのアプリ窓(14px)では、枠の角が窓の外に出る
+      - Chrome のテーマは見分けていない。GTK テーマの Chrome(14px)では、枠の角が窓の外に出る
         (125% の行方向で最大約 7px。出るのは枠の色だけ)
       - 見分けるなら影の幅(バッファ矩形とフレーム矩形の差)が使えそう: GTK は左右 12 / 下 15、
         クラシックは左右 16 / 下 32。経験則になるので採っていない
-      - Chrome の通常窓(`google-chrome`)は既定の 14px のまま。クラシックテーマでは通常窓も 8px なので、
-        窓の角が枠の外に出る(タブ列が暗いと目立たない)
+      - 通常窓は WM_CLASS が `google-chrome` の窓だけ。Chromium / Edge / Brave や Chrome の Beta 版は
+        既定の 14px のまま
   - 下端も丸めると、下端が直角の窓(Chrome など)で窓の角が枠の外にはみ出して見える。直角にすると
     libadwaita の窓で枠の角が窓の外に少し出るが、出るのは枠の色だけなので直角にした(画像で比較)
   - 最大化・全画面の窓は四隅とも直角(色タイントの角も同じ)。タイル(画面半分)の窓は判定して
@@ -225,7 +228,7 @@
   分かる窓だけ変える(全部 40px だと Chrome の PWA 窓で中身に 14px はみ出していた)
   - SSD 窓(`decorated` が true。X11 アプリなど): `get_client_content_rect().y - get_frame_rect().y`
     がタイトルバーの高さ(xterm で 37。画素の実測と一致)
-  - Chrome のアプリ窓: WM_CLASS(app-id)で見分けて実測値を当てる(`CHROME_APP_WINDOWS` の `tintHeight`)。
+  - Chrome のアプリ窓: WM_CLASS(app-id)で見分けて実測値を当てる(`CHROME_WINDOWS` の `tintHeight`)。
     インストールした PWA 窓 `chrome-<アプリ ID 32 文字>-<プロファイル>` は 26px、`--app=URL` 窓
     `chrome-<ホスト>__<パス>-<プロファイル>` は 23px。通常窓は `google-chrome` で既定のまま
     - 値は論理ピクセル。拡大表示でも同じ値で合う(200% で 26 / 23。125% は PWA の実際の下端が 26.4)
