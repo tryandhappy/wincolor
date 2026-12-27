@@ -40,6 +40,8 @@ const CHROME_WINDOWS = [
 
 const SWATCH_SIZE = 24;
 const SWATCHES_PER_ROW = 6;        // 1 行 = 1 色系 (6 段階)
+const SWATCH_ROW_GAP = 6;          // 行の間隔。右のボタンの列も同じにして、行と高さをそろえる
+const SWATCH_BUTTONS_GAP = 14;     // 色の格子と、右のボタンの列の間隔
 
 const APP_MENU_DOT_SIZE = 12;      // Dock 右クリックの窓一覧に付ける現在色ドット
 const APP_MENU_TITLE_MAX = 40;     // 同上の窓タイトルの最大文字数 (超えたら … で切る)
@@ -1149,15 +1151,16 @@ export default class WindowColorTagExtension extends Extension {
         return item;
     }
 
-    // スウォッチの格子 (St.BoxLayout) を作る。1 行が 1 色系 (6 段階) になるよう、どこに出すときも
-    // SWATCHES_PER_ROW 個ずつ折り返し、「消す」と保存の 2 つは最後の行 (灰) の右に続ける
+    // スウォッチの格子とボタンの列 (St.BoxLayout) を作る。1 行が 1 色系 (6 段階) になるよう、
+    // どこに出すときも SWATCHES_PER_ROW 個ずつ折り返す。その右に、上から「アプリごとに保存」
+    // 「タイトルごとに保存」「消す」を縦に並べ、「消す」が最後の行 (灰) の右に来るよう下にそろえる
     // (並び順は docs/spec.md の「色プリセット」)。
     // canFocus: false にすると押してもキーフォーカスを Shell 側に取らない
     // (Chrome のメニュー窓にキーボードを残したまま Escape を届けるため)
     _buildSwatchGrid(window, onDone, {canFocus = true} = {}) {
         const rows = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
-            style: 'spacing: 6px;',
+            style: `spacing: ${SWATCH_ROW_GAP}px;`,
         });
 
         const current = this._tags.get(window)?.hex;
@@ -1190,8 +1193,26 @@ export default class WindowColorTagExtension extends Extension {
                 addRow();
             box.add_child(btn);
         }
-        if (!box)
-            addRow();   // プリセットが 1 色も無いとき
+
+        const buttons = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            y_align: Clutter.ActorAlign.END,
+            style: `spacing: ${SWATCH_ROW_GAP}px;`,
+        });
+
+        // 保存: アプリごと / タイトルごと
+        const app = this._appNameOf(window);
+        const title = window.get_title() ?? '';
+        buttons.add_child(this._buildSaveButton(window, null, {
+            iconName: 'document-save-symbolic',
+            unit: 'アプリごと',
+            target: app,
+        }, onDone, canFocus));
+        buttons.add_child(this._buildSaveButton(window, title, {
+            iconName: 'text-x-generic-symbolic',
+            unit: 'タイトルごと',
+            target: title,
+        }, onDone, canFocus));
 
         const offBtn = new St.Button({
             width: SWATCH_SIZE,
@@ -1208,23 +1229,12 @@ export default class WindowColorTagExtension extends Extension {
             onDone();
         });
         this._addSwatchTip(offBtn, '色を消す');
-        box.add_child(offBtn);
+        buttons.add_child(offBtn);
 
-        // 保存: アプリごと / タイトルごと
-        const app = this._appNameOf(window);
-        const title = window.get_title() ?? '';
-        box.add_child(this._buildSaveButton(window, null, {
-            iconName: 'document-save-symbolic',
-            unit: 'アプリごと',
-            target: app,
-        }, onDone, canFocus));
-        box.add_child(this._buildSaveButton(window, title, {
-            iconName: 'text-x-generic-symbolic',
-            unit: 'タイトルごと',
-            target: title,
-        }, onDone, canFocus));
-
-        return rows;
+        const grid = new St.BoxLayout({style: `spacing: ${SWATCH_BUTTONS_GAP}px;`});
+        grid.add_child(rows);
+        grid.add_child(buttons);
+        return grid;
     }
 
     // 保存ボタンを作る。押すと、窓の今の色を rules.json に保存する (色の無い窓なら保存を消す)。
