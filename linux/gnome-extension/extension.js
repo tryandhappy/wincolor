@@ -2025,6 +2025,17 @@ export default class WindowColorTagExtension extends Extension {
             right = ceil((frame.x + frame.width - mon.x) * scale);
             bottom = ceil((frame.y + frame.height - mon.y) * scale);
         }
+
+        // 広げる向きに丸めた 1px が、モニタの端に合わせた窓で隣のモニタに出ないようにする。
+        // 窓そのものがモニタをまたいでいる辺は、そのまま窓に合わせる
+        if (frame.x >= mon.x)
+            left = Math.max(left, 0);
+        if (frame.y >= mon.y)
+            top = Math.max(top, 0);
+        if (frame.x + frame.width <= mon.x + mon.width)
+            right = Math.min(right, Math.round(mon.width * scale));
+        if (frame.y + frame.height <= mon.y + mon.height)
+            bottom = Math.min(bottom, Math.round(mon.height * scale));
         return {
             x: mon.x + left / scale,
             y: mon.y + top / scale,
