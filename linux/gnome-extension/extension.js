@@ -1226,7 +1226,7 @@ export default class WindowColorTagExtension extends Extension {
             this._removeTag(window);
             onDone();
         });
-        this._addSwatchTip(offBtn, '色を消す');
+        this._addSwatchTip(offBtn, '色を消す', {beside: true});
         buttons.add_child(offBtn);
 
         const grid = new St.BoxLayout({style: `spacing: ${SWATCH_BUTTONS_GAP}px;`});
@@ -1279,22 +1279,23 @@ export default class WindowColorTagExtension extends Extension {
                 onDone();
             });
         }
-        this._addSwatchTip(btn, tip);
+        this._addSwatchTip(btn, tip, {beside: true});
         return btn;
     }
 
     // ---- swatch tooltip ----
 
     // スウォッチにマウスを乗せている間、説明 (色なら英語名と HEX) を出す。St にツールチップは無いので、
-    // Dash のアイコン名と同じ見た目 (dash-label) のラベルを自前で置く
-    _addSwatchTip(btn, text) {
+    // Dash のアイコン名と同じ見た目 (dash-label) のラベルを自前で置く。
+    // beside: true なら上ではなく右横に出す (縦に並んだボタンで、1 つ上のボタンを隠さないため)
+    _addSwatchTip(btn, text, {beside = false} = {}) {
         const hide = () => {
             if (this._swatchTip?.btn === btn)
                 this._hideSwatchTip();
         };
         btn.connect('notify::hover', () => {
             if (btn.hover)
-                this._showSwatchTip(btn, text);
+                this._showSwatchTip(btn, text, beside);
             else
                 hide();
         });
@@ -1303,8 +1304,9 @@ export default class WindowColorTagExtension extends Extension {
         btn.connect('destroy', hide);
     }
 
-    // スウォッチのすぐ上に中央をそろえて出す。画面の上に入らなければ下に出し、左右は画面内に寄せる
-    _showSwatchTip(btn, text) {
+    // スウォッチのすぐ上に中央をそろえて出す。画面の上に入らなければ下に出し、左右は画面内に寄せる。
+    // beside なら右横に出す。画面の右に入らなければ左横に出し、上下は画面内に寄せる
+    _showSwatchTip(btn, text, beside) {
         this._hideSwatchTip();
         const monitor = Main.layoutManager.findMonitorForActor(btn);
         if (!this._tags || !btn.mapped || !monitor)
@@ -1318,11 +1320,19 @@ export default class WindowColorTagExtension extends Extension {
         const [, width] = label.get_preferred_width(-1);
         const [, height] = label.get_preferred_height(width);
         const gap = 4;
-        const above = y - gap - height;
-        label.set_position(
-            Math.round(Math.max(monitor.x,
-                Math.min(x + (w - width) / 2, monitor.x + monitor.width - width))),
-            Math.round(above >= monitor.y ? above : y + h + gap));
+        const maxX = monitor.x + monitor.width - width;
+        const maxY = monitor.y + monitor.height - height;
+        let tipX, tipY;
+        if (beside) {
+            const right = x + w + gap;
+            tipX = right <= maxX ? right : x - gap - width;
+            tipY = Math.max(monitor.y, Math.min(y + (h - height) / 2, maxY));
+        } else {
+            const above = y - gap - height;
+            tipX = Math.max(monitor.x, Math.min(x + (w - width) / 2, maxX));
+            tipY = above >= monitor.y ? above : y + h + gap;
+        }
+        label.set_position(Math.round(tipX), Math.round(tipY));
     }
 
     _hideSwatchTip() {
