@@ -42,7 +42,7 @@ Chrome などの CSD 窓は、タイトルバー(タブ列)の普通の右クリ
 色パレット(Shell の UI)を添える。判定方法と実測結果は docs/spec.md を参照。
 
 Dock(ubuntu-dock / dash-to-dock)と GNOME 標準 Dash のアイコン右クリックメニューにも
-「色タグ」欄を足している。ubuntu-dock のメニュークラスは export されていないため、
+「wincolor」欄を足している。ubuntu-dock のメニュークラスは export されていないため、
 `PopupMenu.open` を包んで、アプリアイコンのメニュー(`app-menu` クラス)が開く直前に欄を差し込む。
 
 Alt+Tab の切り替え一覧にも色を反映する。GNOME の switcher は
@@ -171,7 +171,7 @@ wincolor reload               # colors.json / rules.json を再読み込み
 - Chrome 等のタイトルバー(タブ列)を右クリック — Chrome のメニューのすぐ下(上向きに開いたときは上)に
   色パレットが出る。色を選ぶと Chrome のメニューも閉じる
 - `Super+右クリック` — 窓のどこでもウィンドウメニューを開く(mutter 標準。Chrome 等の CSD 窓でも効く)
-- Dock のアイコンを右クリック — 「終了」の上に「色タグ」欄が出る
+- Dock のアイコンを右クリック — 「終了」の上に「wincolor」欄が出る
   - 窓が 1 つ: 色をそのまま選ぶ
   - 窓が複数: 窓タイトル(左の丸が現在の色)を開いて色を選ぶ
 - 色スウォッチにマウスを乗せる — 色の英語名と HEX がツールチップで出る(例 `rose #FA67B4`)

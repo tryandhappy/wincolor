@@ -1119,7 +1119,7 @@ export default class WindowColorTagExtension extends Extension {
     // ---- window menu ----
 
     _appendColorRow(menu, window) {
-        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('色タグ'));
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('wincolor'));
         menu.addMenuItem(this._buildSwatchItem(window, () => menu.close()));
     }
 
@@ -1487,7 +1487,7 @@ export default class WindowColorTagExtension extends Extension {
 
         const done = () => menu.close(BoxPointer.PopupAnimation.FULL);
         const section = new PopupMenu.PopupMenuSection();
-        section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('色タグ'));
+        section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('wincolor'));
         if (windows.length === 1) {
             section.addMenuItem(this._buildSwatchItem(windows[0], done));
         } else {
@@ -1626,7 +1626,7 @@ export default class WindowColorTagExtension extends Extension {
             reactive: true,
         });
         actor.add_child(new St.Label({
-            text: '色タグ',
+            text: 'wincolor',
             style: 'font-size: 0.9em; font-weight: bold;',
         }));
         actor.add_child(this._buildSwatchGrid(parent, () => this._finishCsdPalette(),
