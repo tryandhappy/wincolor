@@ -39,7 +39,7 @@ const CHROME_WINDOWS = [
 ];
 
 const SWATCH_SIZE = 24;
-const SWATCHES_PER_ROW = 8;
+const SWATCHES_PER_ROW = 4;        // 1 行 = 1 色系 (4 段階)
 
 const APP_MENU_DOT_SIZE = 12;      // Dock 右クリックの窓一覧に付ける現在色ドット
 const APP_MENU_TITLE_MAX = 40;     // 同上の窓タイトルの最大文字数 (超えたら … で切る)
@@ -132,10 +132,10 @@ const DEFAULT_PRESETS = [
     {name: 'raspberry',   label: '木苺',       hex: '#861055', textHex: '#FFFFFF', hidden: true},
     {name: 'wine',        label: '葡萄',       hex: '#65093F', textHex: '#FFFFFF'},
     {name: 'silver',      label: '銀',         hex: '#DCDEE1', textHex: '#000000'},
-    {name: 'lightgray',   label: '薄灰',       hex: '#B4B6B8', textHex: '#000000'},
+    {name: 'lightgray',   label: '薄灰',       hex: '#B4B6B8', textHex: '#000000', hidden: true},
     {name: 'gray',        label: '灰',         hex: '#8D8F91', textHex: '#000000'},
     {name: 'slate',       label: '青灰',       hex: '#686A6C', textHex: '#FFFFFF'},
-    {name: 'darkgray',    label: '暗灰',       hex: '#454749', textHex: '#FFFFFF'},
+    {name: 'darkgray',    label: '暗灰',       hex: '#454749', textHex: '#FFFFFF', hidden: true},
     {name: 'black',       label: '黒',         hex: '#252728', textHex: '#FFFFFF'},
 ];
 
@@ -1124,8 +1124,9 @@ export default class WindowColorTagExtension extends Extension {
         return item;
     }
 
-    // スウォッチの格子 (St.BoxLayout) を作る。1 行に 4 段階の色系が 2 つ並ぶよう、どこに出すときも
-    // SWATCHES_PER_ROW 個ずつ折り返す (並び順は docs/spec.md の「色プリセット」)。
+    // スウォッチの格子 (St.BoxLayout) を作る。1 行が 1 色系 (4 段階) になるよう、どこに出すときも
+    // SWATCHES_PER_ROW 個ずつ折り返し、「消す」と SAVE は最後の行 (灰) の右に続ける
+    // (並び順は docs/spec.md の「色プリセット」)。
     // canFocus: false にすると押してもキーフォーカスを Shell 側に取らない
     // (Chrome のメニュー窓にキーボードを残したまま Escape を届けるため)
     _buildSwatchGrid(window, onDone, {canFocus = true} = {}) {
@@ -1136,14 +1137,10 @@ export default class WindowColorTagExtension extends Extension {
 
         const current = this._tags.get(window)?.hex;
 
-        // プリセット + 「消す」ボタンを折り返して並べる
         let box = null;
-        const addSwatch = btn => {
-            if (!box || box.get_n_children() >= SWATCHES_PER_ROW) {
-                box = new St.BoxLayout({style: 'spacing: 8px;'});
-                rows.add_child(box);
-            }
-            box.add_child(btn);
+        const addRow = () => {
+            box = new St.BoxLayout({style: 'spacing: 8px;'});
+            rows.add_child(box);
         };
 
         for (const p of this._shownPresets()) {
@@ -1164,8 +1161,12 @@ export default class WindowColorTagExtension extends Extension {
                 onDone();
             });
             this._addSwatchTip(btn, `${p.name} ${p.hex}`);
-            addSwatch(btn);
+            if (!box || box.get_n_children() >= SWATCHES_PER_ROW)
+                addRow();
+            box.add_child(btn);
         }
+        if (!box)
+            addRow();   // プリセットが 1 色も無いとき
 
         const offBtn = new St.Button({
             width: SWATCH_SIZE,
@@ -1181,7 +1182,7 @@ export default class WindowColorTagExtension extends Extension {
             this._removeTag(window);
             onDone();
         });
-        addSwatch(offBtn);
+        box.add_child(offBtn);
 
         // SAVE: この窓のアプリを今の色で開くよう rules.json に保存する (色の無い窓なら保存を消す)。
         // 保存済みなら、その色で塗って示す。保存する色も消す保存も無ければ押せない
@@ -1207,7 +1208,7 @@ export default class WindowColorTagExtension extends Extension {
             this._saveAppColor(window);
             onDone();
         });
-        addSwatch(saveBtn);
+        box.add_child(saveBtn);
 
         return rows;
     }

@@ -1035,10 +1035,10 @@ DefaultPresets() {
         {name: "raspberry",   label: "木苺",       hex: "#861055", textHex: "#FFFFFF", group: "桃色系", hidden: true},
         {name: "wine",        label: "葡萄",       hex: "#65093F", textHex: "#FFFFFF", group: "桃色系"},
         {name: "silver",      label: "銀",         hex: "#DCDEE1", textHex: "#000000", group: "灰系"},
-        {name: "lightgray",   label: "薄灰",       hex: "#B4B6B8", textHex: "#000000", group: "灰系"},
+        {name: "lightgray",   label: "薄灰",       hex: "#B4B6B8", textHex: "#000000", group: "灰系", hidden: true},
         {name: "gray",        label: "灰",         hex: "#8D8F91", textHex: "#000000", group: "灰系"},
         {name: "slate",       label: "青灰",       hex: "#686A6C", textHex: "#FFFFFF", group: "灰系"},
-        {name: "darkgray",    label: "暗灰",       hex: "#454749", textHex: "#FFFFFF", group: "灰系"},
+        {name: "darkgray",    label: "暗灰",       hex: "#454749", textHex: "#FFFFFF", group: "灰系", hidden: true},
         {name: "black",       label: "黒",         hex: "#252728", textHex: "#FFFFFF", group: "灰系"}
     ]
 }
