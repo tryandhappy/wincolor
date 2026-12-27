@@ -40,7 +40,8 @@ cd macos && swift build -c release && ./install.sh
 
 - 対象ウィンドウの**タイトルバーを Ctrl+右クリック** → 色メニュー(Windows 版と同じ操作)
 - **メニューバーのアイコン** → 「ウィンドウ一覧から着色…」
-- 色は色系ごとのサブメニューに分かれている(`colors.json` の `group`。書かなければ直接並ぶ)
+- 色は色系ごとのサブメニューに分かれている(`colors.json` の `group`。書かなければ直接並ぶ)。
+  `"hidden": true` の色はメニューと `wincolor colors` に出ないが、名前では指定できる
 - CLI:
 
 ```sh

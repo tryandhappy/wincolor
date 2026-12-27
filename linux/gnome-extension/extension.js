@@ -61,71 +61,72 @@ const WS_THUMB_RADIUS_PX = 4;
 
 // 組み込み既定パレット。shared/colors.json が読めない場合のみ使用する
 // (内容は shared/colors.json と同一に保つ。Windows 版の DefaultPresets() と同じ。
-// group は Windows / macOS のメニューだけが使うので、ここには書かない)
+// group は Windows / macOS のメニューだけが使うので、ここには書かない)。
+// hidden の色はパレット・一覧・順送りに出さないが、名前では指定できる (保存済みのルールを切らないため)
 const DEFAULT_PRESETS = [
     {name: 'lightred',    label: '薄赤',       hex: '#FCBBB8', textHex: '#000000'},
-    {name: 'salmon',      label: '鮭',         hex: '#FB9692', textHex: '#000000'},
+    {name: 'salmon',      label: '鮭',         hex: '#FB9692', textHex: '#000000', hidden: true},
     {name: 'coral',       label: '珊瑚',       hex: '#F96C6A', textHex: '#000000'},
-    {name: 'scarlet',     label: '緋',         hex: '#F03C43', textHex: '#000000'},
+    {name: 'scarlet',     label: '緋',         hex: '#F03C43', textHex: '#000000', hidden: true},
     {name: 'red',         label: '赤',         hex: '#D4202C', textHex: '#FFFFFF'},
-    {name: 'crimson',     label: '紅',         hex: '#B01821', textHex: '#FFFFFF'},
+    {name: 'crimson',     label: '紅',         hex: '#B01821', textHex: '#FFFFFF', hidden: true},
     {name: 'darkred',     label: '深紅',       hex: '#8D1116', textHex: '#FFFFFF'},
-    {name: 'maroon',      label: '海老茶',     hex: '#6C0A0C', textHex: '#FFFFFF'},
-    {name: 'beige',       label: '砂',         hex: '#FDD39C', textHex: '#000000'},
+    {name: 'maroon',      label: '海老茶',     hex: '#6C0A0C', textHex: '#FFFFFF', hidden: true},
+    {name: 'beige',       label: '砂',         hex: '#FDD39C', textHex: '#000000', hidden: true},
     {name: 'peach',       label: '薄橙',       hex: '#FBB05F', textHex: '#000000'},
-    {name: 'apricot',     label: '杏',         hex: '#F58A26', textHex: '#000000'},
+    {name: 'apricot',     label: '杏',         hex: '#F58A26', textHex: '#000000', hidden: true},
     {name: 'orange',      label: '橙',         hex: '#E06B1F', textHex: '#000000'},
-    {name: 'persimmon',   label: '柿',         hex: '#C15719', textHex: '#000000'},
+    {name: 'persimmon',   label: '柿',         hex: '#C15719', textHex: '#000000', hidden: true},
     {name: 'rust',        label: '錆',         hex: '#9E4812', textHex: '#FFFFFF'},
-    {name: 'brown',       label: '茶',         hex: '#7A3B0C', textHex: '#FFFFFF'},
+    {name: 'brown',       label: '茶',         hex: '#7A3B0C', textHex: '#FFFFFF', hidden: true},
     {name: 'darkbrown',   label: '焦茶',       hex: '#592E07', textHex: '#FFFFFF'},
-    {name: 'lightyellow', label: '薄黄',       hex: '#FEF380', textHex: '#000000'},
+    {name: 'lightyellow', label: '薄黄',       hex: '#FEF380', textHex: '#000000', hidden: true},
     {name: 'yellow',      label: '黄',         hex: '#E9D934', textHex: '#000000'},
-    {name: 'gold',        label: '金',         hex: '#CFBE2C', textHex: '#000000'},
+    {name: 'gold',        label: '金',         hex: '#CFBE2C', textHex: '#000000', hidden: true},
     {name: 'mustard',     label: '芥子',       hex: '#B5A525', textHex: '#000000'},
-    {name: 'ochre',       label: '黄土',       hex: '#9C8C1E', textHex: '#000000'},
+    {name: 'ochre',       label: '黄土',       hex: '#9C8C1E', textHex: '#000000', hidden: true},
     {name: 'khaki',       label: 'カーキ',     hex: '#837417', textHex: '#FFFFFF'},
-    {name: 'olive',       label: 'オリーブ',   hex: '#6A5D11', textHex: '#FFFFFF'},
+    {name: 'olive',       label: 'オリーブ',   hex: '#6A5D11', textHex: '#FFFFFF', hidden: true},
     {name: 'darkolive',   label: '暗オリーブ', hex: '#53480A', textHex: '#FFFFFF'},
     {name: 'mint',        label: '薄緑',       hex: '#B4F0B7', textHex: '#000000'},
-    {name: 'lime',        label: '黄緑',       hex: '#72E17E', textHex: '#000000'},
+    {name: 'lime',        label: '黄緑',       hex: '#72E17E', textHex: '#000000', hidden: true},
     {name: 'emerald',     label: '翠',         hex: '#46C95A', textHex: '#000000'},
-    {name: 'grass',       label: '草',         hex: '#25AF42', textHex: '#000000'},
+    {name: 'grass',       label: '草',         hex: '#25AF42', textHex: '#000000', hidden: true},
     {name: 'green',       label: '緑',         hex: '#1E9336', textHex: '#000000'},
-    {name: 'moss',        label: '苔',         hex: '#16772A', textHex: '#FFFFFF'},
+    {name: 'moss',        label: '苔',         hex: '#16772A', textHex: '#FFFFFF', hidden: true},
     {name: 'darkgreen',   label: '深緑',       hex: '#0F5D1F', textHex: '#FFFFFF'},
-    {name: 'forest',      label: '常盤',       hex: '#084415', textHex: '#FFFFFF'},
+    {name: 'forest',      label: '常盤',       hex: '#084415', textHex: '#FFFFFF', hidden: true},
     {name: 'lightcyan',   label: '薄水',       hex: '#B4EEF0', textHex: '#000000'},
-    {name: 'aqua',        label: '青磁',       hex: '#5EDDE3', textHex: '#000000'},
+    {name: 'aqua',        label: '青磁',       hex: '#5EDDE3', textHex: '#000000', hidden: true},
     {name: 'cyan',        label: '水',         hex: '#3CC2C9', textHex: '#000000'},
-    {name: 'turquoise',   label: '浅葱',       hex: '#26A7AD', textHex: '#000000'},
+    {name: 'turquoise',   label: '浅葱',       hex: '#26A7AD', textHex: '#000000', hidden: true},
     {name: 'teal',        label: '青緑',       hex: '#1E8C91', textHex: '#000000'},
-    {name: 'peacock',     label: '孔雀',       hex: '#167176', textHex: '#FFFFFF'},
+    {name: 'peacock',     label: '孔雀',       hex: '#167176', textHex: '#FFFFFF', hidden: true},
     {name: 'darkteal',    label: '深青緑',     hex: '#0F585C', textHex: '#FFFFFF'},
-    {name: 'deepsea',     label: '深海',       hex: '#084043', textHex: '#FFFFFF'},
-    {name: 'lightblue',   label: '薄青',       hex: '#B0D5FC', textHex: '#000000'},
+    {name: 'deepsea',     label: '深海',       hex: '#084043', textHex: '#FFFFFF', hidden: true},
+    {name: 'lightblue',   label: '薄青',       hex: '#B0D5FC', textHex: '#000000', hidden: true},
     {name: 'sky',         label: '空',         hex: '#85BDFA', textHex: '#000000'},
-    {name: 'azure',       label: '瑠璃',       hex: '#59A3F9', textHex: '#000000'},
+    {name: 'azure',       label: '瑠璃',       hex: '#59A3F9', textHex: '#000000', hidden: true},
     {name: 'blue',        label: '青',         hex: '#2487F7', textHex: '#000000'},
-    {name: 'cobalt',      label: '群青',       hex: '#176ED9', textHex: '#FFFFFF'},
+    {name: 'cobalt',      label: '群青',       hex: '#176ED9', textHex: '#FFFFFF', hidden: true},
     {name: 'indigo',      label: '藍',         hex: '#1056B8', textHex: '#FFFFFF'},
-    {name: 'navy',        label: '紺',         hex: '#094097', textHex: '#FFFFFF'},
+    {name: 'navy',        label: '紺',         hex: '#094097', textHex: '#FFFFFF', hidden: true},
     {name: 'midnight',    label: '濃紺',       hex: '#042A78', textHex: '#FFFFFF'},
-    {name: 'lavender',    label: '薄紫',       hex: '#DAC6FC', textHex: '#000000'},
+    {name: 'lavender',    label: '薄紫',       hex: '#DAC6FC', textHex: '#000000', hidden: true},
     {name: 'wisteria',    label: '藤',         hex: '#C7A5FA', textHex: '#000000'},
-    {name: 'amethyst',    label: '紫水晶',     hex: '#B483F9', textHex: '#000000'},
+    {name: 'amethyst',    label: '紫水晶',     hex: '#B483F9', textHex: '#000000', hidden: true},
     {name: 'iris',        label: '菖蒲',       hex: '#A25CF5', textHex: '#000000'},
-    {name: 'violet',      label: '菫',         hex: '#8A43DB', textHex: '#FFFFFF'},
+    {name: 'violet',      label: '菫',         hex: '#8A43DB', textHex: '#FFFFFF', hidden: true},
     {name: 'purple',      label: '紫',         hex: '#7426C1', textHex: '#FFFFFF'},
-    {name: 'eggplant',    label: '茄子',       hex: '#5B129D', textHex: '#FFFFFF'},
+    {name: 'eggplant',    label: '茄子',       hex: '#5B129D', textHex: '#FFFFFF', hidden: true},
     {name: 'darkpurple',  label: '深紫',       hex: '#420A75', textHex: '#FFFFFF'},
-    {name: 'sakura',      label: '桜',         hex: '#FCC0DB', textHex: '#000000'},
+    {name: 'sakura',      label: '桜',         hex: '#FCC0DB', textHex: '#000000', hidden: true},
     {name: 'lightpink',   label: '薄桃',       hex: '#FB98C7', textHex: '#000000'},
-    {name: 'rose',        label: '薔薇',       hex: '#FA67B4', textHex: '#000000'},
+    {name: 'rose',        label: '薔薇',       hex: '#FA67B4', textHex: '#000000', hidden: true},
     {name: 'pink',        label: '桃',         hex: '#E93C9E', textHex: '#000000'},
-    {name: 'fuchsia',     label: 'つつじ',     hex: '#CC1F86', textHex: '#FFFFFF'},
+    {name: 'fuchsia',     label: 'つつじ',     hex: '#CC1F86', textHex: '#FFFFFF', hidden: true},
     {name: 'magenta',     label: '紅紫',       hex: '#A9186D', textHex: '#FFFFFF'},
-    {name: 'raspberry',   label: '木苺',       hex: '#861055', textHex: '#FFFFFF'},
+    {name: 'raspberry',   label: '木苺',       hex: '#861055', textHex: '#FFFFFF', hidden: true},
     {name: 'wine',        label: '葡萄',       hex: '#65093F', textHex: '#FFFFFF'},
     {name: 'silver',      label: '銀',         hex: '#DCDEE1', textHex: '#000000'},
     {name: 'lightgray',   label: '薄灰',       hex: '#B4B6B8', textHex: '#000000'},
@@ -474,6 +475,7 @@ export default class WindowColorTagExtension extends Extension {
                     label: typeof p.label === 'string' ? p.label : p.name,
                     hex: p.hex.toUpperCase(),
                     textHex: p.textHex ?? '',
+                    hidden: p.hidden === true,
                 }));
             if (presets.length > 0) {
                 this._presetsPath = found.path;
@@ -544,7 +546,12 @@ export default class WindowColorTagExtension extends Extension {
         return width > 0 && height > 0 ? {width, height} : null;
     }
 
-    // プリセット名 (大文字小文字無視) / ラベル / #RRGGBB を {name, hex} に解決する。
+    // パレット・一覧・順送りに出すプリセット (hidden を除く)
+    _shownPresets() {
+        return this._presets.filter(p => !p.hidden);
+    }
+
+    // プリセット名 (大文字小文字無視) / ラベル / #RRGGBB を {name, hex} に解決する。hidden の色も解決する。
     // #RRGGBB がプリセットと一致すればその名前を付ける。解決できなければ null
     _resolveColor(spec) {
         const s = spec.trim();
@@ -579,7 +586,7 @@ export default class WindowColorTagExtension extends Extension {
         } else {
             resolved = this._resolveColor(color);
             if (!resolved) {
-                const names = this._presets.map(p => p.name).join(', ');
+                const names = this._shownPresets().map(p => p.name).join(', ');
                 return `invalid color: ${color} (use #RRGGBB or one of: ${names})`;
             }
         }
@@ -625,7 +632,7 @@ export default class WindowColorTagExtension extends Extension {
     // 利用可能なプリセット一覧 (name / label / hex)。先頭行に読み込み元を出す
     Palette() {
         const lines = [`# source: ${this._presetsPath ?? 'built-in defaults'}`];
-        for (const p of this._presets)
+        for (const p of this._shownPresets())
             lines.push(`${p.name}\t${p.label}\t${p.hex}`);
         return lines.join('\n');
     }
@@ -645,7 +652,7 @@ export default class WindowColorTagExtension extends Extension {
         this._startConfigMonitors();
         for (const actor of global.get_window_actors())
             this._watchWindow(actor.meta_window);
-        return `presets: ${this._presets.length} (${this._presetsPath ?? 'built-in defaults'})\n` +
+        return `presets: ${this._shownPresets().length} (${this._presetsPath ?? 'built-in defaults'})\n` +
                `rules: ${this._rules.length} (${this._rulesPath ?? 'none'})`;
     }
 
@@ -1114,7 +1121,7 @@ export default class WindowColorTagExtension extends Extension {
         return item;
     }
 
-    // スウォッチの格子 (St.BoxLayout) を作る。1 行が 1 つの色系になるよう、どこに出すときも
+    // スウォッチの格子 (St.BoxLayout) を作る。1 行に 4 段階の色系が 2 つ並ぶよう、どこに出すときも
     // SWATCHES_PER_ROW 個ずつ折り返す (並び順は docs/spec.md の「色プリセット」)。
     // canFocus: false にすると押してもキーフォーカスを Shell 側に取らない
     // (Chrome のメニュー窓にキーボードを残したまま Escape を届けるため)
@@ -1136,7 +1143,7 @@ export default class WindowColorTagExtension extends Extension {
             box.add_child(btn);
         };
 
-        for (const p of this._presets) {
+        for (const p of this._shownPresets()) {
             const selected = p.hex === current;
             const btn = new St.Button({
                 width: SWATCH_SIZE,
@@ -1752,15 +1759,16 @@ export default class WindowColorTagExtension extends Extension {
 
     // 無タグ → 先頭色 → … → 末尾色 → 無タグ (null) の順で循環
     _cycleColor(win, dir) {
+        const presets = this._shownPresets();
         const cur = this._tags.get(win)?.hex;
-        let idx = this._presets.findIndex(p => p.hex === cur) + dir; // 無タグ・非プリセット色は -1 扱い
+        let idx = presets.findIndex(p => p.hex === cur) + dir; // 無タグ・一覧に無い色は -1 扱い
         if (idx < -1)
-            idx = this._presets.length - 1;
-        else if (idx >= this._presets.length)
+            idx = presets.length - 1;
+        else if (idx >= presets.length)
             idx = -1;
         if (idx < 0)
             return null;
-        const p = this._presets[idx];
+        const p = presets[idx];
         return {name: p.name, hex: p.hex};
     }
 

@@ -157,7 +157,7 @@ final class Tagger: NSObject, NSMenuDelegate {
         palette.reload()
         rules.reload(palette: palette)
         evaluateRules(for: WindowList.onScreen())
-        return "presets: \(palette.presets.count) (\(palette.sourcePath ?? "built-in defaults"))\n" +
+        return "presets: \(palette.shownPresets.count) (\(palette.sourcePath ?? "built-in defaults"))\n" +
                "rules: \(rules.rules.count) (\(rules.sourcePath ?? "none"))"
     }
 
@@ -241,7 +241,7 @@ final class Tagger: NSObject, NSMenuDelegate {
             } else {
                 color = palette.resolve(spec)
                 if color == nil {
-                    return "invalid color: \(spec) (use #RRGGBB or one of: \(palette.presets.map { $0.name }.joined(separator: ", ")))"
+                    return "invalid color: \(spec) (use #RRGGBB or one of: \(palette.shownPresets.map { $0.name }.joined(separator: ", ")))"
                 }
             }
             setTag(w.id, color: color!, manual: true)
@@ -338,7 +338,7 @@ final class Tagger: NSObject, NSMenuDelegate {
         let m = NSMenu()
         let current = tags[id]?.color.hex
         var groups: [String: NSMenuItem] = [:]
-        for p in palette.presets {
+        for p in palette.shownPresets {
             let mi = NSMenuItem(title: "\(p.label) (\(p.name))", action: #selector(menuPickColor(_:)), keyEquivalent: "")
             mi.target = self
             mi.representedObject = ["id": NSNumber(value: id), "hex": p.hex] as [String: Any]
@@ -358,8 +358,8 @@ final class Tagger: NSObject, NSMenuDelegate {
                 m.addItem(parent)
             }
             parent.submenu?.addItem(mi)
-            // 見出しの色は 3 番目の色 (薄すぎず濃すぎず、色系が分かりやすい)。今の色を含む色系にも印を付ける
-            if (parent.submenu?.items.count ?? 0) <= 3 { parent.image = mi.image }
+            // 見出しの色は 2 番目の色 (薄すぎず濃すぎず、色系が分かりやすい)。今の色を含む色系にも印を付ける
+            if (parent.submenu?.items.count ?? 0) <= 2 { parent.image = mi.image }
             if mi.state == .on { parent.state = .on }
         }
         m.addItem(.separator())
