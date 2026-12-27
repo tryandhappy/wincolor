@@ -29,7 +29,7 @@
 #   Super+X  色タグを順送り
 set -eu
 
-WINCOLOR_VERSION=0.4.9
+WINCOLOR_VERSION=0.4.10
 
 DEST=org.gnome.Shell
 PATH_=/tryandhappy/WindowColorTag
