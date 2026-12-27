@@ -1055,10 +1055,11 @@ export default class WindowColorTagExtension extends Extension {
         return item;
     }
 
-    // スウォッチの格子 (St.BoxLayout) を作る。perRow 個ずつ折り返す。
+    // スウォッチの格子 (St.BoxLayout) を作る。1 行が 1 つの色系になるよう、どこに出すときも
+    // SWATCHES_PER_ROW 個ずつ折り返す (並び順は docs/spec.md の「色プリセット」)。
     // canFocus: false にすると押してもキーフォーカスを Shell 側に取らない
     // (Chrome のメニュー窓にキーボードを残したまま Escape を届けるため)
-    _buildSwatchGrid(window, onDone, {perRow = SWATCHES_PER_ROW, canFocus = true} = {}) {
+    _buildSwatchGrid(window, onDone, {canFocus = true} = {}) {
         const rows = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
             style: 'spacing: 6px;',
@@ -1066,10 +1067,10 @@ export default class WindowColorTagExtension extends Extension {
 
         const current = this._tags.get(window)?.hex;
 
-        // プリセット + 「消す」ボタンを perRow 個ずつ折り返して並べる
+        // プリセット + 「消す」ボタンを折り返して並べる
         let box = null;
         const addSwatch = btn => {
-            if (!box || box.get_n_children() >= perRow) {
+            if (!box || box.get_n_children() >= SWATCHES_PER_ROW) {
                 box = new St.BoxLayout({style: 'spacing: 8px;'});
                 rows.add_child(box);
             }
@@ -1449,12 +1450,6 @@ export default class WindowColorTagExtension extends Extension {
     _openCsdPalette(popup, parent, r, openedUp) {
         this._closeCsdPalette();
 
-        // メニュー窓の幅に収まる個数で折り返し、各行の個数をそろえる (10+10+10+10、8 個 x 5 行など)
-        const step = SWATCH_SIZE + 8;   // スウォッチ 1 個分の幅 (間隔込み)
-        const total = this._presets.length + 2;   // + 「消す」と SAVE
-        const fit = Math.max(SWATCHES_PER_ROW,
-            Math.floor((r.width - 2 * CSD_PALETTE_PADDING + 8) / step));
-        const perRow = Math.ceil(total / Math.ceil(total / fit));
         // 見た目は Shell のポップアップメニューに合わせる (文字色は popup-menu、背景と角丸は -content)
         const actor = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
@@ -1467,7 +1462,7 @@ export default class WindowColorTagExtension extends Extension {
             style: 'font-size: 0.9em; font-weight: bold;',
         }));
         actor.add_child(this._buildSwatchGrid(parent, () => this._finishCsdPalette(),
-            {perRow, canFocus: false}));
+            {canFocus: false}));
 
         Main.uiGroup.add_child(actor);
         Main.uiGroup.set_child_above_sibling(actor, null);
