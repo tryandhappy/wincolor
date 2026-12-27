@@ -1152,8 +1152,8 @@ export default class WindowColorTagExtension extends Extension {
     }
 
     // スウォッチの格子とボタンの列 (St.BoxLayout) を作る。1 行が 1 色系 (6 段階) になるよう、
-    // どこに出すときも SWATCHES_PER_ROW 個ずつ折り返す。その右に、上から「アプリごとに保存」
-    // 「タイトルごとに保存」「消す」を縦に並べ、「消す」が最後の行 (灰) の右に来るよう下にそろえる
+    // どこに出すときも SWATCHES_PER_ROW 個ずつ折り返す。その右に、上から「アプリ名で保存」
+    // 「タイトル名で保存」「消す」を縦に並べ、「消す」が最後の行 (灰) の右に来るよう下にそろえる
     // (並び順は docs/spec.md の「色プリセット」)。
     // canFocus: false にすると押してもキーフォーカスを Shell 側に取らない
     // (Chrome のメニュー窓にキーボードを残したまま Escape を届けるため)
@@ -1200,17 +1200,15 @@ export default class WindowColorTagExtension extends Extension {
             style: `spacing: ${SWATCH_ROW_GAP}px;`,
         });
 
-        // 保存: アプリごと / タイトルごと
+        // 保存: アプリごと / タイトルごと。アイコンは同じで、違いはツールチップで示す
         const app = this._appNameOf(window);
         const title = window.get_title() ?? '';
         buttons.add_child(this._buildSaveButton(window, null, {
-            iconName: 'document-save-symbolic',
-            unit: 'アプリごと',
+            unit: 'アプリ名',
             target: app,
         }, onDone, canFocus));
         buttons.add_child(this._buildSaveButton(window, title, {
-            iconName: 'text-x-generic-symbolic',
-            unit: 'タイトルごと',
+            unit: 'タイトル名',
             target: title,
         }, onDone, canFocus));
 
@@ -1242,7 +1240,7 @@ export default class WindowColorTagExtension extends Extension {
     // 変わることがある (タイトルに追従するため) ので、作った時のものを保存する。
     // 保存済みなら、その色で塗って示す。保存する色も消す保存も無ければ薄くし、押しても何もしない
     // (reactive のままにするのは、ツールチップを出すため)
-    _buildSaveButton(window, title, {iconName, unit, target}, onDone, canFocus) {
+    _buildSaveButton(window, title, {unit, target}, onDone, canFocus) {
         const key = this._savedRuleKey(window, title);
         const saved = key ? this._savedColor(key) : null;
         const tag = this._tags.get(window);
@@ -1252,15 +1250,15 @@ export default class WindowColorTagExtension extends Extension {
         const shortTarget = ellipsize(target, SAVE_TIP_TARGET_MAX);
         let tip;
         if (!key)
-            tip = `${unit}に保存 (この窓では使えません)`;
+            tip = `${unit}で保存 (この窓では使えません)`;
         else if (color)
-            tip = `${unit}に保存: ${shortTarget}`;
+            tip = `${unit}で保存: ${shortTarget}`;
         else if (saved)
             tip = `${unit}の保存を消す: ${shortTarget}`;
         else
-            tip = `${unit}に保存 (先に色を選ぶ)`;
+            tip = `${unit}で保存 (先に色を選ぶ)`;
 
-        const icon = new St.Icon({icon_name: iconName, icon_size: 12});
+        const icon = new St.Icon({icon_name: 'text-x-generic-symbolic', icon_size: 12});
         if (saved)
             icon.set_style(`color: ${this._textHexFor(saved.hex)};`);
         const btn = new St.Button({
